@@ -77,15 +77,41 @@ ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.order_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
 
--- Point both order links at the lowercase orders table. This does not delete rows.
+-- Repair the old order link without changing the capitalized tables or moving rows.
+LOCK TABLE public.order_items IN ACCESS EXCLUSIVE MODE;
+DO $$
+DECLARE
+    item_order_target oid;
+BEGIN
+    SELECT confrelid INTO item_order_target
+    FROM pg_constraint WHERE conrelid = 'public.order_items'::regclass AND conname = 'order_items_order_id_fkey';
+
+    IF item_order_target IS DISTINCT FROM 'public.orders'::regclass::oid THEN
+        IF item_order_target IS NOT NULL AND EXISTS (SELECT FROM public.order_items) THEN
+            RAISE EXCEPTION 'Order items still use an old order link. Review their order IDs before updating.';
+        END IF;
+        ALTER TABLE public.order_items
+            DROP CONSTRAINT IF EXISTS order_items_order_id_fkey,
+            ADD CONSTRAINT order_items_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id) ON DELETE CASCADE;
+    END IF;
+
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'public.payments'::regclass AND conname = 'payments_order_id_fkey'
+        AND confrelid = 'public.orders'::regclass AND confdeltype = 'c') THEN
+        ALTER TABLE public.payments
+            DROP CONSTRAINT IF EXISTS payments_order_id_fkey,
+            ADD CONSTRAINT payments_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id) ON DELETE CASCADE;
+    END IF;
+END;
+$$;
+
+-- The old order-items table allowed blank values in fields the new checkout always fills.
 ALTER TABLE public.order_items
-    DROP CONSTRAINT IF EXISTS order_items_order_id_fkey,
-    ADD CONSTRAINT order_items_order_id_fkey
-        FOREIGN KEY (order_id) REFERENCES public.orders(id) ON DELETE CASCADE;
-ALTER TABLE public.payments
-    DROP CONSTRAINT IF EXISTS payments_order_id_fkey,
-    ADD CONSTRAINT payments_order_id_fkey
-        FOREIGN KEY (order_id) REFERENCES public.orders(id) ON DELETE CASCADE;
+    ALTER COLUMN order_id SET NOT NULL,
+    ALTER COLUMN product_id SET NOT NULL,
+    ALTER COLUMN product_name SET NOT NULL,
+    ALTER COLUMN quantity SET NOT NULL,
+    ALTER COLUMN unit_price SET NOT NULL,
+    ALTER COLUMN selected_size SET NOT NULL;
 
 ALTER TABLE public.orders
     ADD COLUMN IF NOT EXISTS checkout_session_hash text,

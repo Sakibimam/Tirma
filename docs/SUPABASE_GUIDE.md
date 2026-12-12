@@ -29,6 +29,8 @@ A table is like a spreadsheet; a row is one entry.
 | `order_notification_outbox` | One email or Google Sheets alert queued for an order. A blank `snapshot_delivered_at` means the app hasn't recorded delivery. |
 | `checkout_rate_limits` | One temporary counter that limits repeated checkout requests. You can ignore this table in day-to-day work. |
 
+You may also see **Orders** and **Payments** with capital letters. Those are leftover tables from an earlier setup. They are kept untouched and the current website does not use them. For day-to-day work, use **orders** and **payments** in lowercase.
+
 ## See today's orders and payments
 
 1. Sign in at [supabase.com/dashboard](https://supabase.com/dashboard) and open **Tirma's** project. Check the project name and project URL before you continue.
@@ -110,11 +112,11 @@ Never share the private server key, database password, Razorpay key secret, webh
 
 ## Apply the database update once
 
-1. Confirm the project is for **Tirma**, not TeamUp or another site. If the name is unclear, check the project URL against Tirma's website settings before making changes.
+1. Confirm the project is for **Tirma**. The live project URL is `https://yexeizsicejgmehqlpvl.supabase.co`. Check it before making changes.
 2. Start with a separate test project. For an existing live project, first confirm you have a recent backup and know who can restore it. A backup is a copy you can recover if something goes wrong.
 3. Open [`supabase/APPLY_IN_SQL_EDITOR.sql`](../supabase/APPLY_IN_SQL_EDITOR.sql) from the matching Tirma release and copy the whole file, from the first comment to the final `COMMIT;`.
 4. In that project's dashboard, click **SQL Editor → New query**. Paste the file, then click **Run**. Do not run individual pieces. If Supabase warns about changing rules, confirm again that this is the right project: the script replaces old order links and removes old browsing permissions, but it does not drop tables or delete order rows.
-5. Wait for success. **“No rows returned” is normal** for this update. If you see an error, don't delete rows or run just part of the file. The changes are grouped so they are not saved if one step fails. Share the error text with the person who maintains Tirma, without keys or customer details.
+5. Wait for success. **“No rows returned” is normal** for this update. If you see an error, don't delete rows or run just part of the file. The changes are grouped so they are not saved if one step fails. For example, if existing items still point to the old **Orders** table, the update stops rather than guessing which orders they belong to. Share the error text with the person who maintains Tirma, without keys or customer details.
 6. In **Table Editor**, refresh and look for the six tables listed above. Check that existing orders are still there. In your test setup, deploy the matching Tirma website changes after the database update, then try a test-mode payment and compare its status with Razorpay. Once that works, use the same order for live: database update first, website update second.
 
 Use either this one-paste file or the repository's numbered database updates, not both. Pasting in SQL Editor does not record the numbered updates in Supabase's migration history (its list of applied updates). If you later switch to the numbered updates, ask the person maintaining the website to compare the database and reconcile that list first. Older orders stay in the order book, but the update doesn't make them verified orders with new receipt codes.
