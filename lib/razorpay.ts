@@ -1,3 +1,4 @@
+import 'server-only';
 import Razorpay from 'razorpay';
 import crypto from 'crypto';
 
@@ -48,14 +49,15 @@ export function getRazorpayConfigStatus(): RazorpayConfigStatus {
   const isTestKey = keyId.startsWith('rzp_test_');
   const isLiveKey = keyId.startsWith('rzp_live_');
 
-  if (!isTestKey && !isLiveKey) {
+  const expectedMode = process.env.RAZORPAY_MODE;
+  if ((!isTestKey && !isLiveKey) || expectedMode !== (isTestKey ? 'test' : 'live')) {
     return {
       isConfigured: false,
       mode: 'mismatched',
       keyIdPresent: keyIdValid,
       keySecretPresent: keySecretValid,
       webhookSecretPresent: webhookValid,
-      error: 'Invalid Razorpay Key ID prefix. Expected "rzp_test_" for test mode or "rzp_live_" for live mode.',
+      error: 'Razorpay Key ID must match the configured RAZORPAY_MODE.',
     };
   }
 
@@ -90,7 +92,7 @@ export function verifyPaymentSignature(params: {
   razorpay_signature: string;
   secret?: string;
 }): boolean {
-  const keySecret = params.secret || process.env.RAZORPAY_KEY_SECRET;
+  const keySecret = params.secret || process.env.RAZORPAY_KEY_SECRET?.trim();
   if (!keySecret) {
     return false;
   }
@@ -119,11 +121,11 @@ export function verifyPaymentSignature(params: {
  * Cryptographic HMAC SHA256 webhook signature verification.
  */
 export function verifyWebhookSignature(params: {
-  rawBody: string;
+  rawBody: Buffer;
   signature: string;
   secret?: string;
 }): boolean {
-  const webhookSecret = params.secret || process.env.RAZORPAY_WEBHOOK_SECRET;
+  const webhookSecret = params.secret || process.env.RAZORPAY_WEBHOOK_SECRET?.trim();
   if (!webhookSecret) {
     return false;
   }

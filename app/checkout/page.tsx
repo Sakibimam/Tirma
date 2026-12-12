@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import Script from 'next/script';
-import { useRouter } from 'next/navigation';
-import { useCart } from '@/context/CartContext';
+import { useCart, unitPrice } from '@/context/CartContext';
 import { useUser } from '@/context/UserContext';
-import { Order } from '@/types';
+import { readCheckoutReceipt, saveCheckoutReceipt } from '@/lib/checkoutReceipt';
+import type { CheckoutReceipt } from '@/lib/checkoutReceipt';
 import {
   CheckCircle,
   Truck,
@@ -18,272 +18,165 @@ import {
   Loader2,
 } from 'lucide-react';
 
-export default function CheckoutPage() {
-  const router = useRouter();
-  const { cartItems, subtotal, shipping, discountAmount, discountCode, finalTotal, clearCart } = useCart();
-  const { user, addOrder } = useUser();
+type PaymentResult = {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+};
 
+type RazorpayConstructor = new (options: {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  image: string;
+  order_id: string;
+  prefill: { name: string; email: string; contact: string };
+  theme: { color: string };
+  modal: { ondismiss: () => void };
+  handler: (result: PaymentResult) => void;
+}) => { open(): void; on(event: string, callback: () => void): void };
+
+export default function CheckoutPage() {
+  const { cartItems, subtotal, shipping, discountAmount, discountCode, finalTotal, clearCart } = useCart();
+  const { user } = useUser();
   const [formData, setFormData] = useState({
-    name: user?.name || '',
-    email: user?.email || '',
-    phone: '',
-    street: '',
-    city: '',
-    state: 'Karnataka',
-    postalCode: '',
-    country: 'India',
-    packaging: 'eco',
+    name: user?.name || '', email: user?.email || '', phone: '', street: '', city: '',
+    state: 'Karnataka', postalCode: '', country: 'India', packaging: 'eco',
   });
 
   const [isProcessing, setIsProcessing] = useState(false);
-  const [processingStatus, setProcessingStatus] = useState<string>('');
+  const submitting = useRef(false);
+  const [processingStatus, setProcessingStatus] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [completedOrder, setCompletedOrder] = useState<Order | null>(null);
-  const [isRazorpayLoaded, setIsRazorpayLoaded] = useState(false);
-  const [checkoutIdempotencyKey] = useState(() =>
-    typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `chk_${Date.now()}`
-  );
+  const [receipt, setReceipt] = useState<CheckoutReceipt | null>(null);
+  const [completedOrder, setCompletedOrder] = useState<{
+    orderNumber: string; total: number; trackingNumber: string | null; testMode: boolean;
+  } | null>(null);
+  const items = cartItems.map((item) => ({
+    productId: item.product.id, selectedSize: item.selectedSize, quantity: item.quantity,
+  }));
+  const bagKey = JSON.stringify([items, discountCode]);
+  const [updatedQuote, setUpdatedQuote] = useState<{
+    bagKey: string; total: number; subtotal: number; discountAmount: number; shipping: number;
+  } | null>(null);
+  const quote = updatedQuote?.bagKey === bagKey ? updatedQuote : { total: finalTotal, subtotal, discountAmount, shipping };
 
-  // Sync user details when user logs in
   useEffect(() => {
-    if (user) {
-      setFormData((prev) => ({
-        ...prev,
-        name: prev.name || user.name || '',
-        email: prev.email || user.email || '',
-      }));
-    }
+    setReceipt(readCheckoutReceipt());
+  }, []);
+
+  useEffect(() => {
+    if (user) setFormData((prev) => ({ ...prev, name: prev.name || user.name, email: prev.email || user.email }));
   }, [user]);
+
+  function finish() {
+    submitting.current = false;
+    setIsProcessing(false);
+    setProcessingStatus('');
+  }
+
+  function complete(receipt: CheckoutReceipt, total: number, trackingNumber: string | null, testMode: boolean) {
+    setCompletedOrder({ orderNumber: receipt.orderReference, total, trackingNumber, testMode });
+    try { sessionStorage.removeItem('tirma_checkout_attempt'); } catch {}
+    clearCart();
+  }
+
+  async function verify(receipt: CheckoutReceipt, payment: PaymentResult, testMode: boolean) {
+    setProcessingStatus('Confirming payment...');
+    try {
+      const response = await fetch('/api/checkout/verify-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...receipt, ...payment }),
+      });
+      const data = await response.json();
+      if (data.status === 'pending' || !response.ok || data.status !== 'paid') {
+        setErrorMessage('Payment is not confirmed yet. Use your receipt code to check the order before paying again.');
+        return;
+      }
+      complete(receipt, data.total, data.trackingNumber, testMode);
+    } catch {
+      setErrorMessage('Payment could not be confirmed. Use your receipt code to check the order before paying again.');
+    } finally {
+      finish();
+    }
+  }
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
-    if (errorMessage) setErrorMessage(null);
-  };
-
-  const handlePaymentSuccess = async (
-    orderRef: string,
-    lookupToken: string,
-    razorpayOrderId: string,
-    razorpayPaymentId: string,
-    razorpaySignature: string,
-    serverOrder: any
-  ) => {
-    setProcessingStatus('Confirming payment...');
-    try {
-      const verifyRes = await fetch('/api/checkout/verify-payment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderReference: orderRef,
-          lookupToken,
-          razorpay_order_id: razorpayOrderId,
-          razorpay_payment_id: razorpayPaymentId,
-          razorpay_signature: razorpaySignature,
-          orderDetails: {
-            subtotal,
-            discountAmount,
-            shipping,
-            finalTotal,
-            packaging: formData.packaging,
-            trackingNumber: serverOrder.trackingNumber,
-            shippingAddress: {
-              name: formData.name,
-              email: formData.email,
-              phone: formData.phone,
-              street: formData.street,
-              city: formData.city,
-              state: formData.state,
-              postalCode: formData.postalCode,
-              country: formData.country,
-            },
-            items: [...cartItems],
-          },
-        }),
-      });
-
-      const verifyData = await verifyRes.json();
-
-      if (!verifyRes.ok || !verifyData.success) {
-        throw new Error(verifyData.error || 'Payment signature verification failed.');
-      }
-
-      const isSimulated = Boolean(verifyData.isSimulated || verifyData.status === 'simulated_test');
-
-      const confirmedOrder: Order = {
-        id: serverOrder.dbOrderId ? `ord-${serverOrder.dbOrderId}` : `ord-${orderRef}`,
-        orderNumber: orderRef,
-        date: new Date().toLocaleDateString('en-IN', {
-          month: 'long',
-          day: 'numeric',
-          year: 'numeric',
-        }),
-        status: (isSimulated ? 'simulated_test' : 'Order placed') as any,
-        total: verifyData.total || finalTotal,
-        trackingNumber: verifyData.trackingNumber || serverOrder.trackingNumber,
-        shippingAddress: {
-          name: formData.name,
-          street: formData.street,
-          city: formData.city,
-          postalCode: formData.postalCode,
-          country: formData.country,
-        },
-        items: [...cartItems],
-      };
-      (confirmedOrder as any).isSimulated = isSimulated;
-
-      addOrder(confirmedOrder);
-      setCompletedOrder(confirmedOrder);
-      clearCart();
-    } catch (err: any) {
-      console.error('Verification error:', err);
-      setErrorMessage(err.message || 'Payment verification encountered an issue. Contact support.');
-    } finally {
-      setIsProcessing(false);
-      setProcessingStatus('');
-    }
+    setErrorMessage(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (cartItems.length === 0) return;
-
-    // Client validation
-    if (!formData.name.trim()) {
-      setErrorMessage('Please enter your full name for consignment dispatch.');
+    if (!cartItems.length || submitting.current) return;
+    const Razorpay = (window as Window & { Razorpay?: RazorpayConstructor }).Razorpay;
+    if (!Razorpay) {
+      setErrorMessage('The payment form did not load. Refresh the page and try again.');
       return;
     }
-    if (!formData.email.trim() || !formData.email.includes('@')) {
-      setErrorMessage('Please provide a valid email address for consignment tracking.');
-      return;
-    }
-    if (!formData.street.trim()) {
-      setErrorMessage('Please enter your street address.');
-      return;
-    }
-    if (!formData.city.trim()) {
-      setErrorMessage('Please enter your delivery city.');
-      return;
-    }
-    if (!formData.postalCode.trim() || !/^\d{6}$/.test(formData.postalCode.trim())) {
-      setErrorMessage('Please enter a valid 6-digit Indian PIN code.');
-      return;
-    }
-
+    submitting.current = true;
     setIsProcessing(true);
-    setProcessingStatus('Securing harvest batch & creating payment order...');
+    setProcessingStatus('Preparing payment...');
     setErrorMessage(null);
 
     try {
-      // 1. Create order on the server (Server calculates authoritative pricing)
-      const createRes = await fetch('/api/checkout/create-order', {
+      const bootstrap = await fetch('/api/checkout/create-order', { cache: 'no-store' });
+      if (!bootstrap.ok) throw new Error('Checkout is temporarily unavailable.');
+      const draft = { ...formData, items, discountCode, expectedAmount: Math.round(quote.total * 100) };
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(draft)));
+      const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      const stored = sessionStorage.getItem('tirma_checkout_attempt')?.split(':');
+      const idempotencyKey = stored?.[0] === hash && stored[1] ? stored[1] : crypto.randomUUID();
+      sessionStorage.setItem('tirma_checkout_attempt', `${hash}:${idempotencyKey}`);
+
+      const response = await fetch('/api/checkout/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: formData.name,
-          email: formData.email,
-          phone: formData.phone,
-          street: formData.street,
-          city: formData.city,
-          state: formData.state,
-          postalCode: formData.postalCode,
-          packaging: formData.packaging,
-          discountCode: discountCode || undefined,
-          idempotencyKey: checkoutIdempotencyKey,
-          items: cartItems.map((item) => ({
-            productId: item.product.id,
-            selectedSize: item.selectedSize,
-            quantity: item.quantity,
-          })),
-        }),
+        body: JSON.stringify({ ...draft, idempotencyKey }),
       });
-
-      const orderData = await createRes.json();
-
-      if (!createRes.ok || !orderData.success) {
-        throw new Error(orderData.error || 'Failed to initiate order.');
+      const order = await response.json();
+      if (order.code === 'quote_changed') {
+        setUpdatedQuote({ bagKey, total: order.total, subtotal: order.subtotal, discountAmount: order.discountAmount, shipping: order.shipping });
+        throw new Error('Your total changed. Review the new amount before continuing.');
       }
+      if (!response.ok || !order.success) throw new Error(order.error || 'Failed to initiate payment.');
 
-      const {
-        orderReference,
-        lookupToken,
-        razorpayOrderId,
-        amount,
-        currency,
-        keyId,
-        isLiveGateway,
-      } = orderData;
-
-      // 2. If Razorpay SDK is available and live gateway is configured
-      if (typeof window !== 'undefined' && (window as any).Razorpay && isLiveGateway) {
-        setProcessingStatus('Awaiting payment authorization...');
-
-        const options = {
-          key: keyId,
-          amount: amount,
-          currency: currency || 'INR',
-          name: 'TIRMA Tea Garden',
-          description: `Order #${orderReference}`,
-          image: '/logo.jpeg',
-          order_id: razorpayOrderId,
-          prefill: {
-            name: formData.name,
-            email: formData.email,
-            contact: formData.phone || '',
-          },
-          theme: {
-            color: '#33291F',
-          },
-          modal: {
-            ondismiss: function () {
-              setIsProcessing(false);
-              setProcessingStatus('');
-              setErrorMessage('Payment cancelled. Your bag items remain preserved.');
-            },
-          },
-          handler: function (response: any) {
-            handlePaymentSuccess(
-              orderReference,
-              lookupToken,
-              response.razorpay_order_id,
-              response.razorpay_payment_id,
-              response.razorpay_signature,
-              orderData
-            );
-          },
-        };
-
-        const rzp = new (window as any).Razorpay(options);
-        rzp.on('payment.failed', function (resp: any) {
-          setIsProcessing(false);
-          setProcessingStatus('');
-          setErrorMessage(
-            `Payment declined: ${resp.error?.description || resp.error?.reason || 'Transaction could not be authorized.'}`
-          );
-        });
-        rzp.open();
-      } else if (orderData.isSimulated) {
-        // Development Sandbox Mode: Explicitly simulated test authorization
-        setProcessingStatus('Processing test payment...');
-        setTimeout(() => {
-          handlePaymentSuccess(
-            orderReference,
-            lookupToken,
-            razorpayOrderId,
-            `pay_dev_sim_${Math.floor(100000 + Math.random() * 900000)}`,
-            'simulated_dev_signature',
-            orderData
-          );
-        }, 1000);
-      } else {
-        setIsProcessing(false);
-        setProcessingStatus('');
-        setErrorMessage('Online payment gateway is not configured. Please contact support.');
+      const nextReceipt = { orderReference: order.orderReference, lookupToken: order.lookupToken };
+      setReceipt(nextReceipt);
+      saveCheckoutReceipt(nextReceipt);
+      if (order.status === 'paid') {
+        complete(nextReceipt, order.finalTotal, order.trackingNumber, order.testMode);
+        finish();
+        return;
       }
-    } catch (err: any) {
-      console.error('Order checkout error:', err);
-      setIsProcessing(false);
-      setProcessingStatus('');
-      setErrorMessage(err.message || 'An unexpected error occurred during checkout.');
+      if (order.status !== 'ready') throw new Error('This payment is not available to retry. Check the order with your receipt code.');
+      setProcessingStatus('Awaiting payment authorization...');
+      const checkout = new Razorpay({
+        key: order.keyId,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'TIRMA Tea Garden',
+        description: `Order #${order.orderReference}`,
+        image: '/logo.jpeg',
+        order_id: order.razorpayOrderId,
+        prefill: { name: formData.name, email: formData.email, contact: formData.phone },
+        theme: { color: '#33291F' },
+        modal: { ondismiss: () => {
+          finish();
+          setErrorMessage('Payment window closed. Use your receipt code to check the order before paying again.');
+        } },
+        handler: (result) => { void verify(nextReceipt, result, order.testMode); },
+      });
+      checkout.on('payment.failed', () => {
+        setErrorMessage('The payment attempt failed. You can try again in the payment window.');
+      });
+      checkout.open();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to start payment.');
+      finish();
     }
   };
 
@@ -293,7 +186,7 @@ export default function CheckoutPage() {
         <div className="max-w-lg w-full mx-auto px-6">
           <div className="rounded-card border border-[color:var(--line)] bg-white p-8 sm:p-12 text-center shadow-lift">
             <span className="inline-block rounded-full bg-garden-50 px-3.5 py-1 text-xs font-medium text-garden-600 mb-3">
-              {((completedOrder as any).isSimulated || completedOrder.status === 'simulated_test')
+              {completedOrder.testMode
                 ? 'Sandbox test order'
                 : 'Payment confirmed'}
             </span>
@@ -302,15 +195,8 @@ export default function CheckoutPage() {
               Thank you for your order
             </h1>
             <p className="mt-3 text-sm text-bark-70 leading-relaxed">
-              We have received your order and are preparing your tea from the latest harvest.
+              {completedOrder.testMode ? 'This test order will not be fulfilled.' : 'We have received your order and are preparing your tea from the latest harvest.'}
             </p>
-
-            {((completedOrder as any).isSimulated || completedOrder.status === 'simulated_test') && (
-              <div className="mt-5 rounded-soft bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 text-left">
-                <strong className="block font-medium mb-0.5">Development test order</strong>
-                <span>Simulated payment mode. No real charge was made.</span>
-              </div>
-            )}
 
             {/* Order Details */}
             <div className="my-7 rounded-soft border border-[color:var(--line)] bg-cream-100/70 p-5 text-left text-xs space-y-2.5 text-bark">
@@ -320,21 +206,19 @@ export default function CheckoutPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-bark-50">Tracking code:</span>
-                <span className="text-bark-70 tabular-nums">{completedOrder.trackingNumber}</span>
+                <span className="text-bark-70 tabular-nums">{completedOrder.trackingNumber || 'Pending dispatch'}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-bark-50">Destination:</span>
-                <span>
-                  {completedOrder.shippingAddress.name}, {completedOrder.shippingAddress.city}
-                </span>
+                <span className="text-bark-50">Private receipt code:</span>
+                <span className="break-all text-right select-all">{receipt?.lookupToken}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-bark-50">Payment:</span>
-                <span className={((completedOrder as any).isSimulated || completedOrder.status === 'simulated_test')
+                <span className={completedOrder.testMode
                   ? 'font-medium text-amber-800'
                   : 'font-medium text-garden-600'}>
-                  {((completedOrder as any).isSimulated || completedOrder.status === 'simulated_test')
-                    ? 'Simulated test'
+                  {completedOrder.testMode
+                    ? 'Test mode'
                     : 'Confirmed'}
                 </span>
               </div>
@@ -378,7 +262,6 @@ export default function CheckoutPage() {
     <>
       <Script
         src="https://checkout.razorpay.com/v1/checkout.js"
-        onLoad={() => setIsRazorpayLoaded(true)}
       />
 
       <div className="bg-cream min-h-screen py-10 lg:py-16">
@@ -397,6 +280,13 @@ export default function CheckoutPage() {
                 <strong className="block font-medium">Notice</strong>
                 <span>{errorMessage}</span>
               </div>
+            </div>
+          )}
+
+          {receipt && (
+            <div className="mb-6 rounded-soft border border-[color:var(--line)] bg-white p-4 text-xs text-bark">
+              <Link href="/orders" className="font-medium underline">Check order {receipt.orderReference}</Link>
+              <p className="mt-1">Keep this private receipt code: <span className="break-all select-all">{receipt.lookupToken}</span></p>
             </div>
           )}
 
@@ -632,7 +522,7 @@ export default function CheckoutPage() {
                         </span>
                       </div>
                       <span className="tabular-nums text-xs font-medium text-bark shrink-0">
-                        ₹{(item.product.price * item.quantity).toLocaleString('en-IN')}
+                        ₹{(unitPrice(item.product, item.selectedSize) * item.quantity).toLocaleString('en-IN')}
                       </span>
                     </div>
                   ))}
@@ -642,23 +532,23 @@ export default function CheckoutPage() {
                 <div className="space-y-2 text-xs text-bark-70 border-t border-[color:var(--line)] pt-4 mb-6">
                   <div className="flex justify-between">
                     <span>Subtotal</span>
-                    <span className="tabular-nums font-medium text-bark">₹{subtotal.toLocaleString('en-IN')}</span>
+                    <span className="tabular-nums font-medium text-bark">₹{quote.subtotal.toLocaleString('en-IN')}</span>
                   </div>
-                  {discountAmount > 0 && (
+                  {quote.discountAmount > 0 && (
                     <div className="flex justify-between text-clay-400">
                       <span>Voucher ({discountCode})</span>
-                      <span className="tabular-nums">-₹{discountAmount.toLocaleString('en-IN')}</span>
+                      <span className="tabular-nums">-₹{quote.discountAmount.toLocaleString('en-IN')}</span>
                     </div>
                   )}
                   <div className="flex justify-between">
                     <span>Delivery</span>
                     <span className="font-medium text-bark">
-                      {shipping === 0 ? <span className="text-garden-500">Free</span> : <span className="tabular-nums">₹{shipping.toLocaleString('en-IN')}</span>}
+                      {quote.shipping === 0 ? <span className="text-garden-500">Free</span> : <span className="tabular-nums">₹{quote.shipping.toLocaleString('en-IN')}</span>}
                     </span>
                   </div>
                   <div className="border-t border-[color:var(--line)] pt-3 flex justify-between text-base font-medium text-bark">
                     <span>Total</span>
-                    <span className="font-display text-xl tabular-nums">₹{finalTotal.toLocaleString('en-IN')}</span>
+                    <span className="font-display text-xl tabular-nums">₹{quote.total.toLocaleString('en-IN')}</span>
                   </div>
                 </div>
 
@@ -674,7 +564,7 @@ export default function CheckoutPage() {
                       <span>{processingStatus || 'Processing...'}</span>
                     </>
                   ) : (
-                    <span>Pay ₹{finalTotal.toLocaleString('en-IN')}</span>
+                    <span>Pay ₹{quote.total.toLocaleString('en-IN')}</span>
                   )}
                 </button>
 

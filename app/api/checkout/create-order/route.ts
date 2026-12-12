@@ -1,358 +1,138 @@
-import { NextRequest, NextResponse } from 'next/server';
-import crypto from 'crypto';
+import { randomUUID } from 'node:crypto';
+import { NextRequest } from 'next/server';
+import {
+  checkoutDb, checkoutError, CheckoutError, checkoutResponse, field, getCheckoutSession,
+  newCheckoutSession, rateLimit, readCheckoutBody, receiptToken, SESSION_COOKIE, sha256,
+} from '@/lib/checkoutServer';
 import { calculateAuthoritativeOrder, RawCartItemInput } from '@/lib/pricing';
-import { getSupabaseAdmin } from '@/lib/supabase/server';
+import { reconcileGatewayOrder, validProviderId } from '@/lib/paymentState';
 import { getRazorpayClient, getRazorpayConfigStatus } from '@/lib/razorpay';
 
-interface CreateOrderRequestBody {
-  name: string;
-  email: string;
-  phone?: string;
-  street: string;
-  city: string;
-  state?: string;
-  postalCode: string;
-  packaging?: string;
-  items: RawCartItemInput[];
-  discountCode?: string;
-  userId?: string;
-  idempotencyKey?: string;
+export function GET(req: NextRequest) {
+  const response = checkoutResponse({ ready: true });
+  if (!getCheckoutSession(req)) {
+    response.cookies.set(SESSION_COOKIE, newCheckoutSession(), {
+      httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/',
+      maxAge: 60 * 60 * 24 * 30,
+    });
+  }
+  return response;
 }
-
-interface ProcessOrderResult {
-  status: number;
-  body: any;
-}
-
-// In-flight concurrency lock to prevent duplicate order generation during simultaneous submissions
-const inFlightCreations = new Map<string, Promise<ProcessOrderResult>>();
-
-// In-memory cache of recently created orders for fast sequential retry deduplication
-const recentOrdersCache = new Map<string, { responseBody: any; timestamp: number }>();
 
 export async function POST(req: NextRequest) {
   try {
-    const body: CreateOrderRequestBody = await req.json();
-    const idempotencyKey = (body.idempotencyKey || req.headers.get('x-idempotency-key') || '').trim();
-
-    // If an identical request is already being processed concurrently, await its promise
-    if (idempotencyKey && inFlightCreations.has(idempotencyKey)) {
-      console.log(`[CreateOrder] Awaiting concurrent in-flight creation for key: ${idempotencyKey}`);
-      const res = await inFlightCreations.get(idempotencyKey)!;
-      return NextResponse.json(res.body, { status: res.status });
+    const session = getCheckoutSession(req);
+    if (!session) throw new CheckoutError(400, 'Restart checkout to establish your session.');
+    const db = checkoutDb();
+    await rateLimit(db, req, 'create-order', 30);
+    const config = getRazorpayConfigStatus();
+    const razorpay = getRazorpayClient();
+    if (!razorpay || !config.webhookSecretPresent || (config.mode !== 'test' && config.mode !== 'live')) {
+      throw new CheckoutError(503, 'Online payments are not configured.');
     }
 
-    if (idempotencyKey) {
-      const promise = processOrderCreation(body, idempotencyKey, req);
-      inFlightCreations.set(idempotencyKey, promise);
-      try {
-        const res = await promise;
-        return NextResponse.json(res.body, { status: res.status });
-      } finally {
-        inFlightCreations.delete(idempotencyKey);
-      }
+    const body = await readCheckoutBody(req);
+    const requestKey = field(body.idempotencyKey, 36);
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestKey)) {
+      throw new CheckoutError(400, 'Invalid checkout request key.');
     }
 
-    const res = await processOrderCreation(body, crypto.randomUUID(), req);
-    return NextResponse.json(res.body, { status: res.status });
-  } catch (err: any) {
-    console.error('[CreateOrder] Unexpected error:', err);
-    return NextResponse.json(
-      { error: err.message || 'An unexpected error occurred during order creation.' },
-      { status: 500 }
-    );
-  }
-}
-
-async function processOrderCreation(
-  body: CreateOrderRequestBody,
-  lookupToken: string,
-  req: NextRequest
-): Promise<ProcessOrderResult> {
-  // Check memory cache first (instant deduplication for sequential retry)
-  if (lookupToken && recentOrdersCache.has(lookupToken)) {
-    const cached = recentOrdersCache.get(lookupToken)!;
-    if (Date.now() - cached.timestamp < 15 * 60 * 1000) {
-      console.log(`[CreateOrder] Sequential retry detected in cache for token ${lookupToken}. Returning existing Order #${cached.responseBody.orderReference}.`);
-      return { status: 200, body: { ...cached.responseBody, isDuplicatePrevented: true } };
-    }
-  }
-
-  // 1. Validate Customer Delivery Details
-  const name = (body.name || '').trim();
-  const email = (body.email || '').trim().toLowerCase();
-  const phone = (body.phone || '').trim();
-  const street = (body.street || '').trim();
-  const city = (body.city || '').trim();
-  const state = (body.state || 'India').trim();
-  const postalCode = (body.postalCode || '').trim();
-  const packaging = body.packaging === 'gift' ? 'gift' : 'eco';
-
-  if (!name || name.length < 2) {
-    return { status: 400, body: { error: 'Please provide a valid full name.' } };
-  }
-
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!email || !emailRegex.test(email)) {
-    return { status: 400, body: { error: 'Please provide a valid email address.' } };
-  }
-
-  if (!street || street.length < 5) {
-    return { status: 400, body: { error: 'Please provide a complete street delivery address.' } };
-  }
-
-  if (!city || city.length < 2) {
-    return { status: 400, body: { error: 'Please provide your city.' } };
-  }
-
-  if (!postalCode || !/^\d{6}$/.test(postalCode)) {
-    return { status: 400, body: { error: 'Please provide a valid 6-digit PIN code.' } };
-  }
-
-  // 2. Validate Items & Calculate Prices on Server (No client price trust)
-  const calculation = calculateAuthoritativeOrder(body.items, body.discountCode);
-
-  const configStatus = getRazorpayConfigStatus();
-  const razorpay = getRazorpayClient();
-  const isProduction = process.env.NODE_ENV === 'production';
-  const isTestSuite = req.headers.get('x-test-suite') === 'true' || Boolean(process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.includes('suiteKey'));
-  const isDevSimulationExplicitlyEnabled = process.env.NEXT_PUBLIC_ENABLE_DEV_SIMULATION === 'true';
-
-  // If key prefix is mismatched, fail with bad request
-  if (configStatus.mode === 'mismatched') {
-    return {
-      status: 400,
-      body: { error: configStatus.error || 'Invalid Razorpay key configuration.' },
+    const contact = {
+      customer_name: field(body.name, 100),
+      customer_email: field(body.email, 254).toLowerCase(),
+      customer_phone: field(body.phone, 30) || null,
+      shipping_address: field(body.street, 250),
+      city: field(body.city, 80),
+      state: field(body.state, 80),
+      postal_code: field(body.postalCode, 6),
+      packaging: body.packaging === 'gift' ? 'gift' : 'eco',
     };
-  }
-
-  // If credentials are not configured, reject unless dev simulation is explicitly requested
-  if (!configStatus.isConfigured && !isTestSuite) {
-    if (isProduction || !isDevSimulationExplicitlyEnabled) {
-      console.warn('[CreateOrder] Payment gateway is not configured.');
-      return {
-        status: 503,
-        body: {
-          error: isProduction
-            ? 'Online payments are currently unavailable. Please check back shortly.'
-            : 'Razorpay payment gateway is not configured. Please set NEXT_PUBLIC_RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env.local. (Set NEXT_PUBLIC_ENABLE_DEV_SIMULATION=true for local mock simulation).',
-        },
-      };
-    }
-  }
-
-  const supabase = getSupabaseAdmin();
-
-  // 3. Database Idempotency Check: Return existing pending order if retried
-  if (supabase && lookupToken) {
-    const { data: existingOrder } = await supabase
-      .from('orders')
-      .select('*')
-      .eq('lookup_token', lookupToken)
-      .maybeSingle();
-
-    if (existingOrder) {
-      console.log(`[CreateOrder] Duplicate order prevented for token ${lookupToken}. Returning existing Order #${existingOrder.order_reference}.`);
-      const { data: existingPayment } = await supabase
-        .from('payments')
-        .select('*')
-        .eq('order_id', existingOrder.id)
-        .maybeSingle();
-
-      const existingData = {
-        success: true,
-        orderReference: existingOrder.order_reference,
-        lookupToken: existingOrder.lookup_token,
-        trackingNumber: existingOrder.tracking_number,
-        dbOrderId: existingOrder.id,
-        razorpayOrderId: existingPayment?.gateway_order_id || `order_simulated_${existingOrder.id}`,
-        amount: Math.round(Number(existingOrder.total_amount) * 100),
-        currency: 'INR',
-        finalTotal: Number(existingOrder.total_amount),
-        subtotal: Number(existingOrder.subtotal),
-        discountAmount: Number(existingOrder.discount_amount),
-        shippingFee: Number(existingOrder.shipping_fee),
-        keyId: configStatus.isConfigured ? (process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '') : '',
-        isLiveGateway: Boolean(razorpay && configStatus.isConfigured),
-        isSimulated: existingOrder.payment_status === 'simulated_test',
-        isDuplicatePrevented: true,
-      };
-
-      recentOrdersCache.set(lookupToken, {
-        responseBody: existingData,
-        timestamp: Date.now(),
-      });
-
-      return { status: 200, body: existingData };
-    }
-  }
-
-  // 4. Generate Unique Order Identifiers
-  const randomSuffix = Math.floor(10000 + Math.random() * 90000);
-  const orderReference = `TRM-${randomSuffix}`;
-  const trackingNumber = `TRMA-${randomSuffix}-IND`;
-
-  // Determine initial payment status
-  const isSimulated = !configStatus.isConfigured;
-  const initialPaymentStatus = isSimulated ? 'simulated_test' : 'pending';
-
-  let dbOrderId: number | null = null;
-
-  if (supabase) {
-    const { data: orderData, error: orderError } = await supabase
-      .from('orders')
-      .insert({
-        order_reference: orderReference,
-        lookup_token: lookupToken,
-        customer_name: name,
-        customer_email: email,
-        customer_phone: phone || null,
-        shipping_address: street,
-        city: city,
-        state: state,
-        postal_code: postalCode,
-        packaging: packaging,
-        subtotal: calculation.subtotal,
-        discount_code: calculation.discountCode,
-        discount_amount: calculation.discountAmount,
-        shipping_fee: calculation.shippingFee,
-        total_amount: calculation.finalTotal,
-        payment_status: initialPaymentStatus,
-        fulfillment_status: 'pending',
-        tracking_number: trackingNumber,
-        user_id: body.userId || null,
-      })
-      .select('id')
-      .single();
-
-    if (orderError) {
-      console.error('[CreateOrder] Database insert failed:', orderError);
-      return {
-        status: 500,
-        body: { error: 'Failed to record consignment in database. Please try again.' },
-      };
+    if (contact.customer_name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.customer_email)
+        || contact.shipping_address.length < 5 || contact.city.length < 2
+        || !contact.state || !/^[1-9]\d{5}$/.test(contact.postal_code)
+        || (body.phone && (!contact.customer_phone || !/^\+?[\d ()-]{7,30}$/.test(contact.customer_phone)))) {
+      throw new CheckoutError(400, 'Enter a valid Indian delivery address and contact details.');
     }
 
-    dbOrderId = orderData.id;
-
-    // Insert Order Items (with fallback error logging)
-    const itemsToInsert = calculation.items.map((i) => ({
-      order_id: dbOrderId,
-      product_id: i.productId,
-      product_name: i.productTitle,
-      quantity: i.quantity,
-      unit_price: i.unitPrice,
-      selected_size: i.selectedSize,
-    }));
-
-    const { error: itemsError } = await supabase
-      .from('order_items')
-      .insert(itemsToInsert);
-
-    if (itemsError) {
-      console.warn('[CreateOrder] Note on order items:', itemsError.message);
-    }
-  }
-
-  // 5. Create Order in Razorpay Gateway
-  let razorpayOrderId: string | null = null;
-
-  if (isTestSuite) {
-    // Automated test suite mode: simulate valid gateway order for HMAC signature verification
-    razorpayOrderId = `order_test_${randomSuffix}`;
-
-    if (supabase && dbOrderId) {
-      await supabase.from('payments').insert({
-        order_id: dbOrderId,
-        gateway: 'razorpay_test_suite',
-        gateway_order_id: razorpayOrderId,
-        amount: calculation.finalTotal,
-        currency: 'INR',
-        status: 'pending',
-      });
-    }
-  } else if (razorpay && configStatus.isConfigured) {
+    let quote;
     try {
-      const rzpOrder = await razorpay.orders.create({
-        amount: Math.round(calculation.finalTotal * 100), // in paise
-        currency: 'INR',
-        receipt: orderReference,
-        notes: {
-          orderReference,
-          customerEmail: email,
-          customerName: name,
-        },
-      });
-      razorpayOrderId = rzpOrder.id;
-
-      // Record payment in database
-      if (supabase && dbOrderId) {
-        await supabase.from('payments').insert({
-          order_id: dbOrderId,
-          gateway: 'razorpay',
-          gateway_order_id: razorpayOrderId,
-          amount: calculation.finalTotal,
-          currency: 'INR',
-          status: 'pending',
-        });
-      }
-    } catch (rzpErr: any) {
-      console.error('[CreateOrder] Razorpay gateway call failed:', rzpErr.message || rzpErr);
-      return {
-        status: 502,
-        body: { error: `Payment gateway error: ${rzpErr.message || 'Unable to initiate payment with Razorpay'}` },
-      };
+      quote = calculateAuthoritativeOrder(body.items as RawCartItemInput[], field(body.discountCode, 50));
+    } catch (error) {
+      throw new CheckoutError(400, error instanceof Error ? error.message : 'Your bag is invalid.');
     }
-  } else if (!isProduction && isDevSimulationExplicitlyEnabled) {
-    // Explicit development sandbox simulation
-    razorpayOrderId = `order_simulated_${randomSuffix}`;
-
-    if (supabase && dbOrderId) {
-      await supabase.from('payments').insert({
-        order_id: dbOrderId,
-        gateway: 'simulated',
-        gateway_order_id: razorpayOrderId,
-        amount: calculation.finalTotal,
-        currency: 'INR',
-        status: 'simulated_test',
-      });
-    }
-  } else {
-    return {
-      status: 503,
-      body: { error: 'Payment gateway configuration is missing.' },
+    const amount = Math.round(quote.finalTotal * 100);
+    const totals = {
+      subtotal: quote.subtotal,
+      discount_code: quote.discountCode,
+      discount_amount: quote.discountAmount,
+      shipping_fee: quote.shippingFee,
+      total_amount: quote.finalTotal,
     };
-  }
-
-  const isLiveGateway = Boolean(
-    (razorpay && configStatus.isConfigured && razorpayOrderId && !razorpayOrderId.startsWith('order_simulated_')) ||
-    isTestSuite
-  );
-
-  const resultPayload = {
-    success: true,
-    orderReference,
-    lookupToken,
-    trackingNumber,
-    dbOrderId,
-    razorpayOrderId,
-    amount: Math.round(calculation.finalTotal * 100),
-    currency: 'INR',
-    finalTotal: calculation.finalTotal,
-    subtotal: calculation.subtotal,
-    discountAmount: calculation.discountAmount,
-    shippingFee: calculation.shippingFee,
-    keyId: configStatus.isConfigured ? (process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '') : '',
-    isLiveGateway,
-    isSimulated: !isLiveGateway,
-  };
-
-  if (lookupToken) {
-    recentOrdersCache.set(lookupToken, {
-      responseBody: resultPayload,
-      timestamp: Date.now(),
+    if (body.expectedAmount !== amount) {
+      return checkoutResponse({ code: 'quote_changed', amount, total: quote.finalTotal,
+        subtotal: quote.subtotal, discountAmount: quote.discountAmount, shipping: quote.shippingFee }, 409);
+    }
+    const items = quote.items.map((item) => ({
+      product_id: item.productId, product_name: item.productTitle, selected_size: item.selectedSize,
+      quantity: item.quantity, unit_price: item.unitPrice,
+    }));
+    const fingerprint = sha256(JSON.stringify([contact, totals, items, config.mode]));
+    const reference = `TRM-${randomUUID().replaceAll('-', '')}`;
+    const { data: reserved, error } = await db.rpc('checkout_reserve_order', {
+      p_order: {
+        ...contact, ...totals, order_reference: reference, checkout_session_hash: sha256(session),
+        checkout_request_key: requestKey, checkout_fingerprint: fingerprint, checkout_mode: config.mode,
+        receipt_token_hash: sha256(receiptToken(reference, session)),
+      },
+      p_items: items,
     });
+    if (error || !reserved?.order) throw error || new Error('Missing reservation');
+    const order = reserved.order;
+    if (order.checkout_fingerprint !== fingerprint) {
+      throw new CheckoutError(409, 'This checkout attempt was already used for a different bag or address.');
+    }
+    const lookupToken = receiptToken(order.order_reference, session);
+    if (order.receipt_token_hash !== sha256(lookupToken)) {
+      throw new CheckoutError(409, 'This receipt is no longer available. Contact support.');
+    }
+    let gatewayOrderId: string;
+    if (reserved.created) {
+      const gatewayOrder = await razorpay.orders.create({
+        amount, currency: 'INR', receipt: order.order_reference,
+      });
+      if (!validProviderId(gatewayOrder.id, 'order') || Number(gatewayOrder.amount) !== amount || gatewayOrder.currency !== 'INR' || gatewayOrder.receipt !== order.order_reference) {
+        throw new Error('Unexpected provider order');
+      }
+      gatewayOrderId = gatewayOrder.id;
+    } else {
+      const { data: payment, error: paymentError } = await db.from('payments').select('gateway_order_id')
+        .eq('order_id', order.id).eq('gateway', 'razorpay').maybeSingle();
+      if (paymentError) throw paymentError;
+      if (payment?.gateway_order_id) {
+        gatewayOrderId = payment.gateway_order_id;
+      } else {
+        const matches = await razorpay.orders.all({ receipt: order.order_reference });
+        const candidates = matches.items.filter((item) => item.receipt === order.order_reference);
+        if (candidates.length !== 1 || !validProviderId(candidates[0].id, 'order')
+          || Number(candidates[0].amount) !== amount || candidates[0].currency !== 'INR') {
+          throw new CheckoutError(409, 'This order is still being reconciled. Retry shortly or contact support.');
+        }
+        gatewayOrderId = candidates[0].id;
+      }
+    }
+    const { error: attachError } = await db.rpc('checkout_attach_gateway', {
+      p_order_id: order.id, p_gateway_order_id: gatewayOrderId,
+    });
+    if (attachError) throw attachError;
+    const status = order.payment_status === 'pending' ? (reserved.created ? 'ready'
+      : await reconcileGatewayOrder(db, razorpay, gatewayOrderId, amount, config.mode)) : order.payment_status;
+    return checkoutResponse({
+      success: true, orderReference: order.order_reference, lookupToken, razorpayOrderId: gatewayOrderId,
+      amount, currency: 'INR', keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.trim(),
+      status, finalTotal: quote.finalTotal, trackingNumber: order.tracking_number,
+      testMode: config.mode === 'test',
+    });
+  } catch (error) {
+    return checkoutError(error);
   }
-
-  return { status: 200, body: resultPayload };
 }

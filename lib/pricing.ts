@@ -3,6 +3,7 @@ import { Product } from '@/types';
 
 export const FREE_SHIPPING_THRESHOLD = 1499; // Free shipping on ₹1,499+
 export const STANDARD_SHIPPING_FEE = 120; // ₹120 delivery across India
+const MAX_CART_UNITS = 50;
 
 export interface RawCartItemInput {
   productId: string;
@@ -34,7 +35,8 @@ export interface OrderCalculationResult {
  */
 export function getAuthoritativeUnitPrice(product: Product, sizeLabel: string): number {
   const matchingSize = product.packageSizes.find((s) => s.label === sizeLabel);
-  return matchingSize ? matchingSize.price : product.price;
+  if (!matchingSize) throw new Error(`Choose an available pack size for ${product.title}.`);
+  return matchingSize.price;
 }
 
 /**
@@ -44,15 +46,16 @@ export function calculateAuthoritativeOrder(
   rawItems: RawCartItemInput[],
   rawDiscountCode?: string | null
 ): OrderCalculationResult {
-  if (!rawItems || !Array.isArray(rawItems) || rawItems.length === 0) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > MAX_CART_UNITS) {
     throw new Error('Order bag is empty or invalid.');
   }
 
   const validatedItems: ValidatedOrderItem[] = [];
   let subtotal = 0;
+  let units = 0;
 
   for (const item of rawItems) {
-    if (!item.productId || typeof item.productId !== 'string') {
+    if (!item || typeof item.productId !== 'string' || item.productId.length > 100) {
       throw new Error('Invalid item: product ID is required.');
     }
 
@@ -61,18 +64,20 @@ export function calculateAuthoritativeOrder(
       throw new Error(`Product not found in garden catalogue: ${item.productId}`);
     }
 
-    if (!product.inStock) {
+    if (!product.inStock || product.isUpcoming) {
       throw new Error(`Product is currently unavailable: ${product.title}`);
     }
 
-    const size = typeof item.selectedSize === 'string' && item.selectedSize.trim()
-      ? item.selectedSize.trim()
-      : product.packageSizes[0]?.label || 'Standard';
-
-    const qty = Number(item.quantity);
-    if (!Number.isInteger(qty) || qty < 1 || qty > 50) {
-      throw new Error(`Invalid quantity (${item.quantity}) for ${product.title}. Must be 1–50.`);
+    if (typeof item.selectedSize !== 'string' || item.selectedSize.length > 100) {
+      throw new Error('Select a pack size for each product.');
     }
+    const size = item.selectedSize.trim();
+
+    const qty = item.quantity;
+    if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || units + qty > MAX_CART_UNITS) {
+      throw new Error(`Order up to ${MAX_CART_UNITS} packs at a time.`);
+    }
+    units += qty;
 
     const unitPrice = getAuthoritativeUnitPrice(product, size);
     const itemTotal = unitPrice * qty;

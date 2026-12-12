@@ -3,109 +3,71 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { useUser } from '@/context/UserContext';
 import { useCart } from '@/context/CartContext';
 import { ArrowRight, Search, AlertCircle, CheckCircle, Package } from 'lucide-react';
-import { Order } from '@/types';
-import { productsData } from '@/lib/teaData';
+import type { Order, Product } from '@/types';
+import { getProductById } from '@/lib/teaData';
+import { readCheckoutReceipt } from '@/lib/checkoutReceipt';
+import type { CheckoutReceipt } from '@/lib/checkoutReceipt';
+
+type ReceiptOrder = Omit<Order, 'status' | 'trackingNumber' | 'paymentStatus' | 'items'> & {
+  status: string;
+  trackingNumber: string | null;
+  paymentStatus: string;
+  items: {
+    productId: string; productTitle: string; selectedSize: string; quantity: number; unitPrice: number;
+  }[];
+};
+
+async function lookupOrder(receipt: CheckoutReceipt, signal?: AbortSignal): Promise<ReceiptOrder> {
+  const res = await fetch('/api/orders/lookup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(receipt),
+    signal,
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) throw new Error(data.error || 'Order lookup failed.');
+  return data.order;
+}
 
 export default function OrdersPage() {
-  const { orders: localOrders, isLoggedIn, user, setIsUserModalOpen } = useUser();
   const { addToCart, setIsCartOpen } = useCart();
-
-  // State for fetched user orders from backend
-  const [serverOrders, setServerOrders] = useState<Order[]>([]);
-  const [isLoadingUserOrders, setIsLoadingUserOrders] = useState(false);
-
-  // State for guest consignment lookup
+  const [recentOrder, setRecentOrder] = useState<ReceiptOrder | null>(null);
   const [searchReference, setSearchReference] = useState('');
-  const [searchEmail, setSearchEmail] = useState('');
+  const [searchCode, setSearchCode] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [searchedOrder, setSearchedOrder] = useState<Order | null>(null);
+  const [searchedOrder, setSearchedOrder] = useState<ReceiptOrder | null>(null);
 
-  // Fetch real database orders for logged-in user
   useEffect(() => {
-    if (user?.email) {
-      setIsLoadingUserOrders(true);
-      fetch('/api/orders/user', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: user.email }),
-      })
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.orders && Array.isArray(data.orders)) {
-            // Map items with productsData if available
-            const hydrated: Order[] = data.orders.map((o: any) => ({
-              ...o,
-              items: (o.items || []).map((item: any) => {
-                const prod = productsData.find((p) => p.title === item.productTitle) || productsData[0];
-                return {
-                  product: prod,
-                  selectedSize: item.selectedSize || 'Standard',
-                  quantity: item.quantity || 1,
-                };
-              }),
-            }));
-            setServerOrders(hydrated);
-          }
-        })
-        .catch((err) => console.error('Failed to fetch user orders:', err))
-        .finally(() => setIsLoadingUserOrders(false));
-    }
-  }, [user]);
+    const receipt = readCheckoutReceipt();
+    if (!receipt) return;
+    const controller = new AbortController();
+    setSearchReference(receipt.orderReference);
+    setSearchCode(receipt.lookupToken);
+    lookupOrder(receipt, controller.signal).then(setRecentOrder).catch(() => {});
+    return () => controller.abort();
+  }, []);
 
-  // Handle guest lookup form
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchReference.trim() || !searchEmail.trim()) {
-      setSearchError('Please enter both your Consignment Reference and Email.');
+    if (!searchReference.trim() || !searchCode.trim()) {
+      setSearchError('Please enter the order reference and private receipt code.');
       return;
     }
-
     setIsSearching(true);
     setSearchError(null);
     setSearchedOrder(null);
-
     try {
-      const res = await fetch('/api/orders/lookup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderReference: searchReference.trim(),
-          email: searchEmail.trim(),
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'No matching consignment found.');
-      }
-
-      const ord = data.order;
-      const hydratedOrder: Order = {
-        ...ord,
-        items: (ord.items || []).map((item: any) => {
-          const prod = productsData.find((p) => p.title === item.productTitle) || productsData[0];
-          return {
-            product: prod,
-            selectedSize: item.selectedSize || 'Standard',
-            quantity: item.quantity || 1,
-          };
-        }),
-      };
-
-      setSearchedOrder(hydratedOrder);
-    } catch (err: any) {
-      setSearchError(err.message || 'Lookup encountered an error.');
+      setSearchedOrder(await lookupOrder({ orderReference: searchReference.trim(), lookupToken: searchCode.trim() }));
+    } catch (error) {
+      setSearchError(error instanceof Error ? error.message : 'Order lookup failed.');
     } finally {
       setIsSearching(false);
     }
   };
-
-  // Combine unique orders
-  const displayOrders = serverOrders.length > 0 ? serverOrders : localOrders;
+  const displayOrders = recentOrder && recentOrder.id !== searchedOrder?.id ? [recentOrder] : [];
 
   return (
     <div className="bg-cream min-h-screen py-12 lg:py-20">
@@ -119,14 +81,6 @@ export default function OrdersPage() {
             </h1>
           </div>
 
-          {!isLoggedIn && (
-            <button
-              onClick={() => setIsUserModalOpen(true)}
-              className="btn btn-ghost text-xs self-start sm:self-auto"
-            >
-              Sign in to your account
-            </button>
-          )}
         </div>
 
         {/* Guest Order Lookup Section */}
@@ -138,14 +92,14 @@ export default function OrdersPage() {
             </h2>
           </div>
           <p className="text-xs text-bark-50 mb-4">
-            Enter your order number from the confirmation note along with your email to view tracking.
+            Enter your order reference and private receipt code to view tracking.
           </p>
 
           <form onSubmit={handleLookup} className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-5">
               <input
                 type="text"
-                placeholder="Order reference (e.g. TRM-48291)"
+                placeholder="Order reference"
                 value={searchReference}
                 onChange={(e) => setSearchReference(e.target.value)}
                 className="w-full rounded-soft border border-[color:var(--line)] bg-cream/50 px-3.5 py-2.5 text-sm text-bark placeholder:text-bark-50 focus:border-garden-500 focus:bg-white focus:outline-none transition-colors"
@@ -153,10 +107,11 @@ export default function OrdersPage() {
             </div>
             <div className="sm:col-span-5">
               <input
-                type="email"
-                placeholder="Your email (e.g. arjun@domain.com)"
-                value={searchEmail}
-                onChange={(e) => setSearchEmail(e.target.value)}
+                type="password"
+                placeholder="Private receipt code"
+                value={searchCode}
+                autoComplete="off"
+                onChange={(e) => setSearchCode(e.target.value)}
                 className="w-full rounded-soft border border-[color:var(--line)] bg-cream/50 px-3.5 py-2.5 text-sm text-bark placeholder:text-bark-50 focus:border-garden-500 focus:bg-white focus:outline-none transition-colors"
               />
             </div>
@@ -208,7 +163,7 @@ export default function OrdersPage() {
                 No orders yet
               </h3>
               <p className="text-xs text-bark-50 mt-2 max-w-sm mx-auto">
-                When you order tea from the garden, your dispatch updates and tracking details will appear here.
+                To see orders from another session or device, enter the private receipt code from checkout.
               </p>
               <Link
                 href="/tea"
@@ -240,9 +195,9 @@ function RenderOrderCard({
   addToCart,
   setIsCartOpen,
 }: {
-  order: Order;
-  addToCart: any;
-  setIsCartOpen: any;
+  order: ReceiptOrder;
+  addToCart: (product: Product, selectedSize: string, quantity: number) => void;
+  setIsCartOpen: (open: boolean) => void;
 }) {
   return (
     <div className="rounded-card border border-[color:var(--line)] bg-white p-6 sm:p-8 shadow-sm">
@@ -258,7 +213,7 @@ function RenderOrderCard({
             </span>
           </div>
           <p className="text-xs text-bark-50 mt-1">
-            Placed on {order.date} · Tracking: {order.trackingNumber}
+            Placed on {order.date} · Tracking: {order.trackingNumber || 'Pending dispatch'}
           </p>
         </div>
 
@@ -271,7 +226,7 @@ function RenderOrderCard({
       </div>
 
       {/* Progress Status Bar */}
-      <div className="py-5 border-b border-[color:var(--line)]">
+      {order.paymentStatus === 'paid' && <div className="py-5 border-b border-[color:var(--line)]">
         <div className="grid grid-cols-4 gap-2 text-center text-xs text-bark-50">
           <div className="text-bark font-medium">
             <div className="h-1 rounded-full bg-garden-500 mb-1.5" />
@@ -290,21 +245,22 @@ function RenderOrderCard({
             <span>Delivered</span>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Order Items */}
       <div className="py-5 space-y-3.5">
-        {order.items.map((item, idx) => (
-          <div key={idx} className="flex items-center justify-between gap-4">
+        {order.items.map((item, idx) => {
+          const product = getProductById(item.productId);
+          return <div key={idx} className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="relative h-12 w-12 overflow-hidden rounded-soft bg-cream-200 shrink-0">
-                {item.product?.photo && (
-                  <Image src={item.product.photo} alt="" fill sizes="64px" className="object-cover" />
+                {product?.photo && (
+                  <Image src={product.photo} alt="" fill sizes="64px" className="object-cover" />
                 )}
               </div>
               <div className="truncate">
                 <h4 className="text-sm font-medium text-bark truncate">
-                  {item.product?.title || 'Tea Harvest'}
+                  {item.productTitle}
                 </h4>
                 <span className="text-xs text-bark-50">
                   {item.selectedSize} × {item.quantity}
@@ -314,12 +270,12 @@ function RenderOrderCard({
 
             <div className="flex items-center gap-3 shrink-0">
               <span className="tabular-nums text-sm font-medium text-bark">
-                ₹{((item.product?.price || 0) * item.quantity).toLocaleString('en-IN')}
+                ₹{(item.unitPrice * item.quantity).toLocaleString('en-IN')}
               </span>
-              {item.product && (
+              {product?.inStock && !product.isUpcoming && product.packageSizes.some((size) => size.label === item.selectedSize) && (
                 <button
                   onClick={() => {
-                    addToCart(item.product, item.selectedSize, 1);
+                    addToCart(product, item.selectedSize, 1);
                     setIsCartOpen(true);
                   }}
                   className="rounded-full border border-[color:var(--line)] px-3 py-1 text-xs text-bark hover:bg-cream-100 transition-colors"
@@ -329,7 +285,7 @@ function RenderOrderCard({
               )}
             </div>
           </div>
-        ))}
+        })}
       </div>
 
       {/* Shipping Destination */}

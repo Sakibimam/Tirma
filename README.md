@@ -67,15 +67,21 @@ first six non-`Sets` teas; everything appears on `/tea`.
 ```bash
 npm install
 npm run dev     # http://localhost:3000
+npm test
 npm run build
 ```
 
+## Checkout operations
+
+- Use separate Supabase projects, Razorpay keys and webhook secrets for test and live. Apply the migrations in order to staging first. For an existing project, inspect the recorded `20261021` migration, duplicate gateway IDs and any orphaned foreign keys before applying `20261022`. The migration deliberately does not delete legacy tables or turn legacy orders into verified receipts; reconcile older orders manually.
+- Set the matching `RAZORPAY_MODE`, configure automatic capture, and subscribe the Razorpay webhook to `payment.captured`, `order.paid`, `payment.failed` and `refund.processed` at `/api/webhooks/razorpay` on the HTTPS app. Set `CHECKOUT_TOKEN_SECRET` to a separate random secret. Configure `CHECKOUT_CLIENT_IP_HEADER` only with a single-IP header your host overwrites and clients cannot spoof. Without it, rate limits are shared.
+- Checkout uses a private 30-day receipt code, not the demo account or the customer's email, to access order details. Customers should save the code after checkout. Fulfill only verified **live** orders that are currently paid; enter real tracking when dispatched. Monitor authorized/pending orders using the Razorpay Dashboard, and review `razorpay_events` outcomes marked `mismatch`. For a partially created order, retry the same checkout (it can recover by its provider receipt); if the provider never created the order, confirm that in the Dashboard before starting a fresh attempt. Do not delete or retry uncertain provider orders blindly.
+- Optional alerts: create restricted tabs named `Paid Orders` and `Notification Receipts` in a dedicated Google Sheet. Deploy `google-apps-script/Code.gs` as a web app with Script Properties `SPREADSHEET_ID`, `WEBHOOK_SECRET` and `OWNER_NOTIFICATION_EMAIL`. Set the deployment URL and matching secret in the app. Schedule an HTTPS POST to `/api/admin/retry-notifications` with `Authorization: Bearer <ADMIN_API_KEY>` and monitor `pendingRetry` and the outbox. The admin credential must be separate from the database key. Email and sheet retries are independent; an email may be duplicated if Google sends it but fails before recording the receipt. Before fulfillment, recheck refunds and current payment status in Supabase rather than acting on an alert alone.
+
 ## Known gaps
 
-- Checkout, orders and the auth modal are front-end mocks; there is no payment
-  gateway or backend wired up.
-- `.eslintrc.json` is the legacy format and ESLint 9 wants a flat
-  `eslint.config.js`. `npm run lint` needs migrating.
+- The account modal remains a front-end mock; it does not authorize account order history.
+- `npm run lint` runs the TypeScript check; ESLint is not yet configured in its flat format.
 - **All photography is free-licensed stock, not yours.** It is legally clean
   (Pexels licence, commercial use, no attribution) but generic. `PHOTOS.md`
   lists every file, what it stands in for, and the priority order for
