@@ -84,7 +84,7 @@ export const Footer: React.FC = () => {
           <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:col-span-7">
             {COLUMNS.map((col) => (
               <div key={col.title}>
-                <h2 className="text-[0.8125rem] uppercase tracking-[0.14em] text-cream/55">
+                <h2 className="text-xs font-medium tracking-[0.04em] text-cream/60">
                   {col.title}
                 </h2>
                 <ul className="mt-4 space-y-2.5">

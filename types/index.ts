@@ -148,7 +148,9 @@ export interface Order {
   date: string;
   items: CartItem[];
   total: number; // INR
-  status: 'Order placed' | 'Packed at source' | 'In transit' | 'Delivered';
+  status: 'Order placed' | 'Packed at source' | 'In transit' | 'Delivered' | 'simulated_test';
+  paymentStatus?: 'pending' | 'paid' | 'failed' | 'simulated_test';
+  isSimulated?: boolean;
   trackingNumber: string;
   shippingAddress: {
     name: string;

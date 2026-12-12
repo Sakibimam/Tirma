@@ -9,7 +9,7 @@ import { standards } from '@/lib/teaData';
 export const Standards: React.FC = () => (
   <section className="bg-cream-100 py-20 lg:py-28">
     <div className="mx-auto grid max-w-shell items-center gap-12 px-6 sm:px-10 lg:grid-cols-2 lg:gap-16 lg:px-16">
-      <div className="relative aspect-[4/5] overflow-hidden rounded-plate lg:aspect-[4/4.6]">
+      <div className="relative aspect-[4/5] overflow-hidden rounded-plate">
         <Image
           src="/photos/plucking-hands.jpg"
           alt="Hands picking two leaves and a bud from a tea bush"

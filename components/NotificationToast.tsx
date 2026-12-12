@@ -10,25 +10,25 @@ export const NotificationToast: React.FC = () => {
   if (!notificationMessage) return null;
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 animate-fade-in">
-      <div className="flex items-center gap-3 rounded-soft border border-[#C9962B]/30 bg-[#33291F]/95 px-5 py-4 text-white">
-        <CheckCircle2 className="h-5 w-5 text-[#C9962B] shrink-0" />
-        <span className="text-sm font-medium pr-2">{notificationMessage}</span>
+    <div className="fixed bottom-6 right-6 z-50">
+      <div className="flex items-center gap-3 rounded-card border border-[color:var(--line)] bg-bark px-4 py-3 text-cream shadow-lift">
+        <CheckCircle2 className="h-4 w-4 text-saffron shrink-0" />
+        <span className="text-xs font-medium pr-1">{notificationMessage}</span>
         <button
           onClick={() => {
             clearNotification();
             setIsCartOpen(true);
           }}
-          className="rounded-soft bg-[#C9962B]/20 px-2.5 py-1 text-xs font-semibold text-[#A89B89] hover:bg-[#C9962B]/30 transition-colors"
+          className="rounded-full bg-cream/15 px-3 py-1 text-xs font-medium text-cream hover:bg-cream/25 transition-colors"
         >
-          View Bag
+          View bag
         </button>
         <button
           onClick={clearNotification}
-          className="text-white/60 hover:text-white transition-colors"
+          className="p-1 text-cream/50 hover:text-cream transition-colors"
           aria-label="Close notification"
         >
-          <X className="h-4 w-4" />
+          <X className="h-3.5 w-3.5" />
         </button>
       </div>
     </div>

@@ -175,7 +175,7 @@ export const TeaDetail: React.FC<Props> = ({ tea, related }) => {
                 ['Re-steeps', `${tea.brewingGuide.infusions}`],
               ].map(([k, v]) => (
                 <div key={k}>
-                  <dt className="text-[0.75rem] uppercase tracking-[0.12em] text-bark-30">{k}</dt>
+                  <dt className="text-xs text-bark-50">{k}</dt>
                   <dd className="mt-1 text-[0.9375rem] leading-snug">{v}</dd>
                 </div>
               ))}
@@ -211,7 +211,7 @@ export const TeaDetail: React.FC<Props> = ({ tea, related }) => {
                   ...(tea.brewingGuide.vessel ? [['Vessel', tea.brewingGuide.vessel]] : []),
                 ].map(([k, v]) => (
                   <div key={k} className="grid grid-cols-3 gap-4">
-                    <dt className="text-[0.8125rem] uppercase tracking-[0.1em] text-bark-30">
+                    <dt className="text-xs text-bark-50">
                       {k}
                     </dt>
                     <dd className="col-span-2 text-[0.9375rem] leading-snug">{v}</dd>
@@ -230,7 +230,7 @@ export const TeaDetail: React.FC<Props> = ({ tea, related }) => {
                 </div>
               )}
 
-              <h3 className="mt-7 text-[0.8125rem] uppercase tracking-[0.12em] text-bark-30">
+              <h3 className="mt-7 text-xs text-bark-50">
                 In the pack
               </h3>
               <ul className="mt-2.5 space-y-1.5">

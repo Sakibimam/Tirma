@@ -34,8 +34,8 @@ export default function JournalPage() {
               href={`/journal/${post.slug}`}
               className="group grid items-start gap-x-16 gap-y-6 py-14 lg:grid-cols-12"
             >
-              <span className="eyebrow text-bark-50 lg:col-span-1">
-                {String(i + 1).padStart(2, '0')}
+              <span className="eyebrow tabular-nums text-bark-50 lg:col-span-1">
+                {i + 1}
               </span>
 
               <div className="lg:col-span-6">
@@ -63,7 +63,7 @@ export default function JournalPage() {
                   alt=""
                   fill
                   sizes="(max-width: 1024px) 92vw, 40vw"
-                  className="object-cover transition-transform duration-[1200ms] ease-soft group-hover:scale-[1.04]"
+                  className="object-cover"
                 />
               </div>
             </Link>

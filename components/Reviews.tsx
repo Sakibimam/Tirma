@@ -18,21 +18,14 @@ export const Reviews: React.FC = () => (
         {testimonialsData.map((t) => (
           <figure
             key={t.id}
-            className="flex flex-col rounded-card bg-white/70 p-6 shadow-lift"
+            className="flex flex-col rounded-card bg-white/70 p-6 border border-[color:var(--line)]"
           >
-            <div className="flex gap-0.5 text-saffron" aria-label={`${t.rating} out of 5`}>
-              {Array.from({ length: t.rating }).map((_, i) => (
-                <span key={i} aria-hidden="true">
-                  ★
-                </span>
-              ))}
-            </div>
-            <blockquote className="mt-4 flex-1 text-[0.9375rem] leading-[1.7] text-bark-70">
-              {t.quote}
+            <blockquote className="flex-1 text-[0.9375rem] leading-[1.7] text-bark-70">
+              &ldquo;{t.quote}&rdquo;
             </blockquote>
             <figcaption className="mt-5 border-t border-[color:var(--line)] pt-4">
-              <span className="block font-display text-[1.0625rem]">{t.name}</span>
-              <span className="mt-0.5 block text-[0.8125rem] text-bark-50">
+              <span className="block font-display text-[1.0625rem] text-bark">{t.name}</span>
+              <span className="mt-0.5 block text-xs text-bark-50">
                 {t.role} · {t.location}
               </span>
             </figcaption>

@@ -32,80 +32,56 @@ export const UserAuthModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0C1712]/70 transition-all">
-      <div className="relative w-full max-w-md bg-[#FBF7F0] border border-[#E3D6C0] p-8 sm:p-10 animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bark/60 backdrop-blur-sm transition-opacity">
+      <div className="relative w-full max-w-md rounded-card bg-cream border border-[color:var(--line)] p-7 sm:p-9 shadow-lift-lg">
         {/* Close Button */}
         <button
           onClick={() => setIsUserModalOpen(false)}
-          className="absolute right-4 top-4 p-1 text-[#7A8E82] hover:text-[#33291F] transition-colors"
+          className="absolute right-4 top-4 p-1 text-bark-50 hover:text-bark transition-colors"
+          aria-label="Close modal"
         >
-          <X className="h-5 w-5" />
+          <X className="h-4 w-4" />
         </button>
 
         {isLoggedIn && user ? (
-          /* Logged In Patron Profile */
+          /* Logged In Profile */
           <div>
-            <div className="flex items-center gap-4 border-b border-[#E3D6C0] pb-6">
-              <div className="flex h-12 w-12 items-center justify-center bg-[#33291F] text-[#FBF7F0] font-display text-xl font-bold">
+            <div className="flex items-center gap-3.5 border-b border-[color:var(--line)] pb-5">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-garden-500 text-cream font-display text-lg">
                 {user.name.charAt(0)}
               </div>
               <div>
-                <h3 className="font-display text-xl font-bold text-[#33291F]">{user.name}</h3>
-                <p className="text-xs text-[#5C6E64] italic">{user.email}</p>
-                <div className="mt-1 flex items-center gap-1.5">
-                  <span className="text-[10px] uppercase tracking-wider font-semibold text-[#B5643C]">
-                    {user.membershipTier}
-                  </span>
-                </div>
+                <h3 className="font-display text-lg font-medium text-bark">{user.name}</h3>
+                <p className="text-xs text-bark-50">{user.email}</p>
               </div>
-            </div>
-
-            {/* Loyalty Points Banner in INR */}
-            <div className="my-6 bg-[#33291F] p-5 text-[#FBF7F0] border border-[#243A2A]">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] uppercase tracking-widest text-[#7A6D5D]">
-                    Points
-                  </span>
-                  <div className="mt-1 font-display text-2xl font-bold text-[#DEC284]">
-                    {user.loyaltyPoints} pts
-                  </div>
-                </div>
-                <div className="border border-[#DEC284] px-2.5 py-1 text-[11px] text-[#DEC284] font-display">
-                  ₹350 Credit Available
-                </div>
-              </div>
-              <p className="mt-2 text-xs text-[#A89B89]">
-                One point per ₹10 spent. Points come off your next order.
-              </p>
             </div>
 
             {/* Quick Actions */}
-            <div className="space-y-2">
+            <div className="mt-5 space-y-2">
               <Link
                 href="/orders"
                 onClick={() => setIsUserModalOpen(false)}
-                className="flex items-center justify-between border border-[#E3D6C0] bg-white p-3 hover:border-[#33291F] transition-colors"
+                className="flex items-center justify-between rounded-soft border border-[color:var(--line)] bg-white/80 p-3.5 hover:bg-white transition-colors"
               >
                 <div className="flex items-center gap-3">
-                  <Package className="h-4 w-4 text-[#5C5043]" />
-                  <span className="text-sm font-semibold text-[#33291F]">
-                    My Shipments & Orders
+                  <Package className="h-4 w-4 text-bark-70" />
+                  <span className="text-sm font-medium text-bark">
+                    Orders &amp; tracking
                   </span>
                 </div>
-                <span className="text-xs font-bold text-[#5C5043]">
+                <span className="tabular-nums text-xs text-bark-50">
                   {orders.length}
                 </span>
               </Link>
             </div>
 
-            <div className="mt-6 border-t border-[#E3D6C0] pt-4">
+            <div className="mt-6 border-t border-[color:var(--line)] pt-4">
               <button
                 onClick={logout}
-                className="flex w-full items-center justify-center gap-2 border border-red-200 py-2.5 text-xs uppercase tracking-wider font-bold text-red-700 hover:bg-red-50 transition-colors"
+                className="flex w-full items-center justify-center gap-2 rounded-soft border border-clay-400/30 py-2.5 text-xs text-clay-400 hover:bg-clay-100/50 transition-colors"
               >
-                <LogOut className="h-4 w-4" />
-                Sign Out
+                <LogOut className="h-3.5 w-3.5" />
+                Sign out
               </button>
             </div>
           </div>
@@ -113,55 +89,52 @@ export const UserAuthModal: React.FC = () => {
           /* Sign In / Register */
           <div>
             <div className="text-center mb-6">
-              <span className="italic text-xs text-[#B5643C]">
-                Tirma Tea Society
-              </span>
-              <h3 className="font-display text-2xl sm:text-3xl font-normal text-[#33291F] mt-1">
-                Patron Portal
+              <h3 className="font-display text-2xl font-normal text-bark">
+                Your account
               </h3>
-              <p className="text-xs text-[#5C6E64] mt-1">
-                Sign in to track garden dispatches and reserve seasonal spring allocations.
+              <p className="text-xs text-bark-50 mt-1">
+                Sign in to view orders and save your delivery details.
               </p>
             </div>
 
             {successNotice && (
-              <div className="mb-4 flex items-center gap-2 bg-[#E4EFE8] p-3 text-xs text-[#33291F] border border-[#7A6D5D]">
-                <CheckCircle className="h-4 w-4 text-[#5C5043] shrink-0" />
+              <div className="mb-4 flex items-center gap-2 rounded-soft bg-garden-50 p-3 text-xs text-garden-600 border border-garden-200">
+                <CheckCircle className="h-4 w-4 shrink-0" />
                 {successNotice}
               </div>
             )}
 
             {/* Tabs */}
-            <div className="flex border-b border-[#E3D6C0] mb-6">
+            <div className="flex border-b border-[color:var(--line)] mb-6">
               <button
                 type="button"
                 onClick={() => setActiveTab('signin')}
-                className={`flex-1 py-2 text-xs uppercase tracking-widest font-bold transition-colors ${
+                className={`flex-1 py-2 text-xs font-medium transition-colors ${
                   activeTab === 'signin'
-                    ? 'border-b-2 border-[#33291F] text-[#33291F]'
-                    : 'text-[#7A8E82] hover:text-[#33291F]'
+                    ? 'border-b-2 border-bark text-bark'
+                    : 'text-bark-50 hover:text-bark'
                 }`}
               >
-                Sign In
+                Sign in
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('register')}
-                className={`flex-1 py-2 text-xs uppercase tracking-widest font-bold transition-colors ${
+                className={`flex-1 py-2 text-xs font-medium transition-colors ${
                   activeTab === 'register'
-                    ? 'border-b-2 border-[#33291F] text-[#33291F]'
-                    : 'text-[#7A8E82] hover:text-[#33291F]'
+                    ? 'border-b-2 border-bark text-bark'
+                    : 'text-bark-50 hover:text-bark'
                 }`}
               >
-                Inscribe
+                Create account
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-3.5">
               {activeTab === 'register' && (
                 <div>
-                  <label className="block text-xs text-[#33291F] mb-1">
-                    Your Full Name
+                  <label className="block text-xs text-bark mb-1">
+                    Full name
                   </label>
                   <input
                     type="text"
@@ -169,27 +142,27 @@ export const UserAuthModal: React.FC = () => {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Arjun Varma"
-                    className="w-full border border-[#E3D6C0] bg-white p-2.5 text-xs text-[#33291F] focus:border-[#33291F] focus:outline-none"
+                    className="w-full rounded-soft border border-[color:var(--line)] bg-white px-3.5 py-2 text-sm text-bark focus:border-garden-500 focus:outline-none"
                   />
                 </div>
               )}
 
               <div>
-                <label className="block text-xs text-[#33291F] mb-1">
-                  Email Address
+                <label className="block text-xs text-bark mb-1">
+                  Email address
                 </label>
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="patron@tirma-tea.org"
-                  className="w-full border border-[#E3D6C0] bg-white p-2.5 text-xs text-[#33291F] focus:border-[#33291F] focus:outline-none"
+                  placeholder="you@domain.com"
+                  className="w-full rounded-soft border border-[color:var(--line)] bg-white px-3.5 py-2 text-sm text-bark focus:border-garden-500 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs text-[#33291F] mb-1">
+                <label className="block text-xs text-bark mb-1">
                   Password
                 </label>
                 <input
@@ -198,31 +171,31 @@ export const UserAuthModal: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full border border-[#E3D6C0] bg-white p-2.5 text-xs text-[#33291F] focus:border-[#33291F] focus:outline-none"
+                  className="w-full rounded-soft border border-[color:var(--line)] bg-white px-3.5 py-2 text-sm text-bark focus:border-garden-500 focus:outline-none"
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full bg-[#33291F] py-3 text-xs uppercase tracking-[0.12em] font-bold text-[#FBF7F0] hover:bg-[#5C5043] transition-colors"
+                className="w-full btn btn-primary py-2.5 text-xs"
               >
-                {activeTab === 'signin' ? 'Enter Patron Portal' : 'Join The Society'}
+                {activeTab === 'signin' ? 'Sign in' : 'Create account'}
               </button>
             </form>
 
-            <div className="relative my-6 text-center">
+            <div className="relative my-5 text-center">
               <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-[#E3D6C0]" />
+                <div className="w-full border-t border-[color:var(--line)]" />
               </div>
-              <span className="relative bg-[#FBF7F0] px-3 italic text-xs text-[#7A8E82]">or</span>
+              <span className="relative bg-cream px-3 text-xs text-bark-50">or</span>
             </div>
 
             <button
               type="button"
               onClick={handleDemoLogin}
-              className="w-full border border-[#B5643C] py-2.5 text-xs italic text-[#B5643C] hover:bg-[#E3D6C0] transition-colors"
+              className="w-full rounded-full border border-[color:var(--line)] bg-white py-2 text-xs text-bark-70 hover:bg-cream-100 transition-colors"
             >
-              1-Click Patron Demo Sign In
+              Sign in with demo account
             </button>
           </div>
         )}

@@ -60,13 +60,13 @@ export const ShoppingCartDrawer: React.FC = () => {
     <div className="fixed inset-0 z-[100]" role="dialog" aria-modal="true" aria-label="Your bag">
       <div
         onClick={() => setIsCartOpen(false)}
-        className="absolute inset-0 bg-garden-500/50"
+        className="absolute inset-0 bg-bark/60 backdrop-blur-sm"
         aria-hidden="true"
       />
 
       <div className="absolute inset-y-0 right-0 flex w-screen max-w-md flex-col border-l border-[color:var(--line)] bg-cream">
         <header className="flex items-center justify-between border-b border-[color:var(--line)] px-6 py-5">
-          <h2 className="font-display text-2xl">Your bag</h2>
+          <h2 className="font-display text-2xl text-bark">Your bag</h2>
           <button onClick={() => setIsCartOpen(false)} className="link eyebrow text-bark-70">
             Close
           </button>
@@ -147,28 +147,28 @@ export const ShoppingCartDrawer: React.FC = () => {
                       </div>
 
                       <div className="mt-3 flex items-center justify-between">
-                        <div className="flex items-center border border-[color:var(--line)]">
+                        <div className="flex items-center rounded-full border border-[color:var(--line)] bg-white/70">
                           <button
                             onClick={() =>
                               updateQuantity(item.product.id, item.selectedSize, -1)
                             }
-                            className="px-3 py-1 text-bark-70 hover:text-bark"
+                            className="px-2.5 py-0.5 text-bark-70 hover:text-bark text-sm"
                             aria-label="One fewer"
                           >
                             −
                           </button>
-                          <span className="tabular-nums px-2 text-[0.85rem]">{item.quantity}</span>
+                          <span className="tabular-nums px-2 text-xs font-medium text-bark">{item.quantity}</span>
                           <button
                             onClick={() =>
                               updateQuantity(item.product.id, item.selectedSize, 1)
                             }
-                            className="px-3 py-1 text-bark-70 hover:text-bark"
+                            className="px-2.5 py-0.5 text-bark-70 hover:text-bark text-sm"
                             aria-label="One more"
                           >
                             +
                           </button>
                         </div>
-                        <span className="tabular-nums font-display text-lg">
+                        <span className="tabular-nums font-display text-lg text-bark">
                           ₹{line.toLocaleString('en-IN')}
                         </span>
                       </div>

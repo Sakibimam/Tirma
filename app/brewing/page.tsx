@@ -44,7 +44,7 @@ export default function BrewingPage() {
                 </div>
 
                 <div className="mt-6 flex items-baseline gap-4">
-                  <span className="eyebrow text-bark-50">{String(i + 1).padStart(2, '0')}</span>
+                  <span className="eyebrow tabular-nums text-bark-50">{i + 1}</span>
                   <span className="eyebrow text-bark-50">
                     {r.category} · {r.prepTime}
                   </span>

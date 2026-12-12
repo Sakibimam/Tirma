@@ -91,9 +91,9 @@ body {
 }
 
 @layer components {
-  /* Small caps label. Sans, warm, gently tracked — never monospace. */
+  /* Quiet section eyebrow: sentence case / gentle tracking, not shouty uppercase */
   .eyebrow {
-    @apply font-sans text-eyebrow uppercase tracking-[0.14em] text-bark-50;
+    @apply font-sans text-xs font-medium text-bark-50 tracking-[0.04em];
   }
 
   .prose-measure {
@@ -102,49 +102,30 @@ body {
 
   /* ---------------- Buttons ---------------- */
   .btn {
-    @apply inline-flex items-center justify-center gap-2.5 rounded-full
-           px-7 py-3.5 text-[0.9375rem] font-medium
-           transition-all duration-300;
-    transition-timing-function: var(--ease);
+    @apply inline-flex items-center justify-center gap-2 rounded-full
+           px-6 py-3 text-[0.9375rem] font-medium
+           transition-colors duration-150;
   }
   .btn-primary {
-    @apply bg-garden-500 text-cream shadow-lift;
-  }
-  .btn-primary:hover {
-    @apply bg-garden-600 shadow-lift-lg;
-    transform: translateY(-1px);
+    @apply bg-garden-500 text-cream shadow-sm hover:bg-garden-600;
   }
   .btn-clay {
-    @apply bg-clay-400 text-cream shadow-lift;
-  }
-  .btn-clay:hover {
-    @apply bg-clay-500 shadow-lift-lg;
-    transform: translateY(-1px);
+    @apply bg-clay-400 text-cream shadow-sm hover:bg-clay-500;
   }
   .btn-ghost {
-    @apply border border-[color:var(--line)] bg-transparent text-bark;
-  }
-  .btn-ghost:hover {
-    @apply border-garden-500 bg-garden-500 text-cream;
+    @apply border border-[color:var(--line)] bg-transparent text-bark hover:border-garden-500 hover:bg-garden-500 hover:text-cream;
   }
   .btn-light {
-    @apply bg-cream text-garden-600 shadow-lift;
-  }
-  .btn-light:hover {
-    @apply bg-white shadow-lift-lg;
-    transform: translateY(-1px);
+    @apply bg-cream text-garden-600 shadow-sm hover:bg-white;
   }
 
   .btn .arrow {
-    transition: transform 0.35s var(--ease);
-  }
-  .btn:hover .arrow {
-    transform: translateX(0.25rem);
+    @apply transition-transform duration-150;
   }
 
   /* Text link that underlines on hover. */
   .link {
-    @apply relative inline-block text-bark-70;
+    @apply relative inline-block text-bark-70 transition-colors duration-150 hover:text-bark;
   }
   .link::after {
     content: '';
@@ -156,7 +137,7 @@ body {
     background: currentColor;
     transform: scaleX(0);
     transform-origin: left;
-    transition: transform 0.4s var(--ease);
+    transition: transform 0.2s var(--ease);
   }
   .link:hover::after {
     transform: scaleX(1);
@@ -164,21 +145,13 @@ body {
 
   /* ---------------- Product card ---------------- */
   .card {
-    @apply overflow-hidden rounded-card bg-white/70 transition-all duration-500;
-    transition-timing-function: var(--ease);
+    @apply overflow-hidden rounded-card bg-white/70 border border-[color:var(--line)] transition-shadow duration-200;
   }
   .card:hover {
-    @apply shadow-lift-lg;
-    transform: translateY(-3px);
+    @apply shadow-lift;
   }
   .card-media {
     @apply relative overflow-hidden bg-cream-200;
-  }
-  .card-media img {
-    transition: transform 1.1s var(--ease);
-  }
-  .card:hover .card-media img {
-    transform: scale(1.045);
   }
 }
 

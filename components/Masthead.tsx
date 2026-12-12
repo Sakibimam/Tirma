@@ -42,7 +42,7 @@ export const Masthead: React.FC = () => {
 
   return (
     <>
-      <div className="flex h-[var(--announce)] items-center justify-center bg-garden-600 px-4 text-center text-[0.8125rem] text-cream/85">
+      <div className="flex h-[var(--announce)] items-center justify-center bg-garden-600 px-4 text-center text-xs text-cream/85">
         Harvest month on every pack · Free delivery over ₹1,499
       </div>
 
@@ -59,11 +59,11 @@ export const Masthead: React.FC = () => {
               TIRMA
             </span>
             <span
-              className={`hidden text-[0.75rem] tracking-[0.12em] sm:inline ${
+              className={`hidden text-xs tracking-[0.05em] sm:inline ${
                 overHero ? 'text-cream/65' : 'text-bark-50'
               }`}
             >
-              ASSAM &amp; DARJEELING
+              Assam &amp; Darjeeling
             </span>
           </Link>
 

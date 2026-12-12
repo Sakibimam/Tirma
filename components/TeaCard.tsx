@@ -32,22 +32,9 @@ export const TeaCard: React.FC<Props> = ({ tea, priority = false }) => {
             className="object-cover"
           />
         )}
-        <span
-          className="absolute left-3 top-3 rounded-full px-3 py-1 text-[0.75rem] font-medium text-cream backdrop-blur-sm"
-          style={{ backgroundColor: 'rgba(26,42,31,0.55)' }}
-        >
-          {tea.caffeineLevel === 'None' ? 'Caffeine-free' : tea.category}
+        <span className="absolute left-3.5 top-3.5 rounded-full bg-garden-700/80 px-3 py-1 text-xs font-medium text-cream backdrop-blur-sm">
+          {tea.isUpcoming ? 'Upcoming harvest' : tea.caffeineLevel === 'None' ? 'Caffeine-free' : tea.category}
         </span>
-        {tea.takesMilk && (
-          <span className="absolute right-3 top-3 rounded-full bg-cream/90 px-3 py-1 text-[0.75rem] font-medium text-garden-600">
-            Takes milk
-          </span>
-        )}
-        {tea.isUpcoming && (
-          <span className="absolute bottom-3 left-3 rounded-full bg-clay-500 px-3 py-1 text-[0.75rem] font-medium text-cream shadow-sm">
-            Upcoming
-          </span>
-        )}
       </Link>
 
       <div className="flex flex-1 flex-col p-5">
@@ -57,7 +44,9 @@ export const TeaCard: React.FC<Props> = ({ tea, priority = false }) => {
           </Link>
         </h3>
 
-        <p className="mt-1.5 text-[0.875rem] text-bark-50">{tea.origin}</p>
+        <p className="mt-1.5 text-xs text-bark-50">
+          {tea.origin}{tea.takesMilk ? ' · Takes milk' : ''}
+        </p>
 
         <p className="mt-3 text-[0.9375rem] leading-relaxed text-bark-70">
           {tea.flavorNotes.slice(0, 3).join(' · ')}

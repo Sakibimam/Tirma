@@ -29,54 +29,34 @@ export const Hero: React.FC = () => (
 
     <div className="mx-auto flex min-h-[560px] max-w-shell items-end px-6 pb-14 pt-[calc(var(--nav)+3rem)] sm:px-10 lg:min-h-[calc(100svh-var(--announce))] lg:items-center lg:px-16 lg:pb-16">
       <div className="max-w-xl text-cream">
-        <p className="eyebrow rise text-cream/75">Assam &amp; Darjeeling</p>
+        <p className="eyebrow text-cream/75">Upper Assam &amp; Darjeeling</p>
 
-        <h1
-          className="rise mt-5 font-display text-d-lg font-normal text-cream"
-          style={{ animationDelay: '80ms' }}
-        >
+        <h1 className="mt-4 font-display text-d-lg font-normal text-cream">
           Tea from the hills,
           <br />
           <em className="font-normal italic">picked this season.</em>
         </h1>
 
-        <p
-          className="rise mt-6 max-w-lg text-[1.0625rem] leading-[1.7] text-cream/85"
-          style={{ animationDelay: '160ms' }}
-        >
+        <p className="mt-5 max-w-lg text-[1.0625rem] leading-[1.7] text-cream/85">
           High-grown Darjeeling delight, extra-bold Kadak chai, everyday Assam
           CTC, soft green tea, and fragrant Dhaba mix. Every pack carries the month
           its leaf was picked.
         </p>
 
-        <div
-          className="rise mt-9 flex flex-wrap items-center gap-3.5"
-          style={{ animationDelay: '240ms' }}
-        >
+        <div className="mt-8 flex flex-wrap items-center gap-3">
           <Link href="/tea" className="btn btn-light">
             Shop the tea
             <span className="arrow" aria-hidden="true">
               →
             </span>
           </Link>
-          <Link href="/tea/the-index-box" className="btn btn-ghost border-cream/35 text-cream hover:border-cream hover:bg-cream hover:text-garden-600">
+          <Link
+            href="/tea/the-index-box"
+            className="btn btn-ghost border-cream/35 text-cream hover:border-cream hover:bg-cream hover:text-garden-600"
+          >
             Try all four · ₹1,190
           </Link>
         </div>
-
-        <ul
-          className="rise mt-10 flex flex-wrap gap-x-7 gap-y-2 text-[0.875rem] text-cream/70"
-          style={{ animationDelay: '320ms' }}
-        >
-          {['Harvest month on every pack', 'Free delivery over ₹1,499', 'Shipped across India'].map(
-            (t) => (
-              <li key={t} className="flex items-center gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-saffron" aria-hidden="true" />
-                {t}
-              </li>
-            )
-          )}
-        </ul>
       </div>
     </div>
   </section>
