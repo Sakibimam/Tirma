@@ -2,6 +2,14 @@ import 'server-only';
 import { CheckoutDb } from '@/lib/checkoutServer';
 
 type Notification = { order_id: number; channel: 'sheet' | 'email' };
+type OrderAlert = {
+  orderReference: string;
+  customerName: string;
+  total: number;
+  itemCount: number;
+  city: string;
+  testMode: boolean;
+};
 
 export function notificationConfig() {
   const url = process.env.GOOGLE_SHEET_WEBHOOK_URL?.trim();
@@ -24,7 +32,7 @@ export async function dispatchOrderNotification(
     'order_reference,created_at,customer_name,customer_email,customer_phone,shipping_address,city,state,postal_code,packaging,total_amount,payment_status,checkout_mode',
   ).eq('id', job.order_id).maybeSingle();
   if (error) throw error;
-  if (!order || order.payment_status !== 'paid' || order.checkout_mode !== mode) return false;
+  if (!order || order.payment_status !== 'paid' || order.checkout_mode !== mode) return null;
 
   const { data: items, error: itemsError } = await db.from('order_items')
     .select('product_name,selected_size,quantity,unit_price').eq('order_id', job.order_id);
@@ -44,7 +52,38 @@ export async function dispatchOrderNotification(
     signal: AbortSignal.timeout(15_000),
     cache: 'no-store',
   });
-  if (!response.ok) return false;
+  if (!response.ok) return null;
   const ack = await response.json();
-  return ack?.success === true && ack.channel === job.channel && ack.deliveryKey === deliveryKey;
+  if (ack?.success !== true || ack.channel !== job.channel || ack.deliveryKey !== deliveryKey) return null;
+  return {
+    orderReference: order.order_reference,
+    customerName: order.customer_name,
+    total: Number(order.total_amount),
+    itemCount: items.reduce((count, item) => count + Number(item.quantity), 0),
+    city: order.city,
+    testMode: mode === 'test',
+  } satisfies OrderAlert;
+}
+
+export async function sendWhatsAppAlert(order: OrderAlert) {
+  try {
+    const phone = process.env.CALLMEBOT_WHATSAPP_PHONE?.trim();
+    const key = process.env.CALLMEBOT_WHATSAPP_API_KEY?.trim();
+    if (!phone || !/^\+[1-9]\d{7,14}$/.test(phone) || !key) return;
+
+    const singleLine = (value: string) => value.replace(/\s+/g, ' ').trim();
+    const target = new URL('https://api.callmebot.com/whatsapp.php');
+    target.search = new URLSearchParams({
+      phone,
+      apikey: key,
+      text: [
+        `${order.testMode ? 'TEST – DO NOT SHIP' : 'Paid'}: Tirma order ${order.orderReference}`,
+        `${singleLine(order.customerName)} · ${singleLine(order.city)}`,
+        `₹${order.total.toLocaleString('en-IN', { maximumFractionDigits: 2 })} · ${order.itemCount} packs`,
+      ].join('\n'),
+    }).toString();
+    await fetch(target, { signal: AbortSignal.timeout(3000), redirect: 'error', cache: 'no-store' });
+  } catch {
+    // Email is the reliable copy; this optional alert is not retried.
+  }
 }

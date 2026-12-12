@@ -103,6 +103,10 @@ In Tirma's Supabase project, look for **Connect** for the project URL and **Proj
 
 Never share the private server key, database password, Razorpay key secret, webhook secret, checkout token secret or admin key in email, chat, screenshots or Git. Keep them in the private website or service settings only. If a key is exposed, replace it and update the website settings; ask for help first if the checkout token secret was exposed because retries for existing orders can be affected. See the [website setup notes](../README.md#checkout-operations) for Razorpay and optional alerts.
 
+## Get order alerts in Gmail and WhatsApp
+
+Set up [Gmail and optional WhatsApp alerts](ORDER_ALERTS.md). These are private reminders for you, not messages to customers. Always check the current payment and refund status in Supabase before shipping.
+
 ## If something looks wrong
 
 - **Customer says they paid, but Supabase says pending:** Look up the Razorpay order ID in the matching test or live dashboard. Check whether the money was collected and look at webhook delivery in Razorpay. Don't mark the order paid by hand, ask for another payment, or ship until you've checked what happened.

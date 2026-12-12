@@ -8,7 +8,7 @@ import ts from 'typescript';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-function loadTypeScript(path, dependencies = {}) {
+function loadTypeScript(path, dependencies = {}, globals = {}) {
   const { outputText } = ts.transpileModule(read(path), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
@@ -19,9 +19,102 @@ function loadTypeScript(path, dependencies = {}) {
       assert.ok(Object.hasOwn(dependencies, name), `Unexpected module ${name}`);
       return dependencies[name];
     },
+    ...globals,
   });
   return exports;
 }
+
+test('WhatsApp sends only the order summary and ignores failed, timed-out and unconfigured calls', async () => {
+  const env = { CALLMEBOT_WHATSAPP_PHONE: '+12025550123', CALLMEBOT_WHATSAPP_API_KEY: 'test-key' };
+  const calls = [];
+  const timeouts = [];
+  const { sendWhatsAppAlert } = loadTypeScript('../lib/notifications/notifyOrder.ts', { 'server-only': {} }, {
+    process: { env }, URL, URLSearchParams,
+    AbortSignal: { timeout(ms) {
+      timeouts.push(ms);
+      return calls.length === 2 ? AbortSignal.abort(new DOMException('Timed out', 'TimeoutError')) : new AbortController().signal;
+    } },
+    async fetch(url, { signal, redirect }) {
+      calls.push({ url, redirect, aborted: signal.aborted });
+      signal.throwIfAborted();
+      if (calls.length === 1) return { ok: false, status: 503 };
+      throw new Error('Network failure');
+    },
+  });
+  const order = {
+    orderReference: 'TRM-example', customerName: 'Name &\nCo', city: 'Bengaluru', total: 1250.5,
+    itemCount: 3, testMode: true, shippingAddress: 'private', customerPhone: 'private', customerEmail: 'private',
+  };
+  for (let i = 0; i < 3; i++) await assert.doesNotReject(() => sendWhatsAppAlert(order));
+  delete env.CALLMEBOT_WHATSAPP_API_KEY;
+  await sendWhatsAppAlert(order);
+  assert.deepEqual(timeouts, [3000, 3000, 3000]);
+  assert.deepEqual(calls.map((call) => call.aborted), [false, false, true]);
+  for (const { url, redirect } of calls) {
+    assert.equal(url.origin + url.pathname, 'https://api.callmebot.com/whatsapp.php');
+    assert.equal(url.searchParams.get('phone'), env.CALLMEBOT_WHATSAPP_PHONE);
+    assert.equal(url.searchParams.get('apikey'), 'test-key');
+    assert.equal(url.searchParams.get('text'), 'TEST – DO NOT SHIP: Tirma order TRM-example\nName & Co · Bengaluru\n₹1,250.5 · 3 packs');
+    assert.equal(redirect, 'error');
+  }
+});
+
+test('the notification worker attempts WhatsApp only after recording email delivery', async () => {
+  const jobs = [{ channel: 'email' }, { channel: 'sheet' }];
+  const actions = [];
+  let acknowledgement;
+  let appsScriptAck = true;
+  const order = { orderReference: 'TRM-example' };
+  const { POST } = loadTypeScript('../app/api/admin/retry-notifications/route.ts', {
+    'node:crypto': crypto,
+    '@/lib/checkoutServer': {
+      checkoutDb: () => ({
+        rpc: () => ({ data: jobs }),
+        from: () => {
+          let channel;
+          const query = {
+            update: () => query, select: () => query,
+            eq: (field, value) => { if (field === 'channel') channel = value; return query; },
+            maybeSingle: () => {
+              actions.push(`record:${channel}`);
+              return { data: channel === 'email' ? acknowledgement : { order_id: 1 } };
+            },
+          };
+          return query;
+        },
+      }),
+      checkoutResponse: (body) => body,
+      checkoutError: (error) => { throw error; },
+      sha256: (value) => crypto.createHash('sha256').update(value).digest('hex'),
+    },
+    '@/lib/notifications/notifyOrder': {
+      notificationConfig: () => ({}),
+      dispatchOrderNotification: (_, job) => {
+        actions.push(`send:${job.channel}`);
+        return appsScriptAck || job.channel === 'sheet' ? order : null;
+      },
+      sendWhatsAppAlert: (value) => { assert.equal(value, order); actions.push('whatsapp'); },
+    },
+  }, { process: { env: { RAZORPAY_MODE: 'live', ADMIN_API_KEY: 'x'.repeat(32) } } });
+  const request = { headers: new Headers({ Authorization: `Bearer ${'x'.repeat(32)}` }) };
+
+  appsScriptAck = false;
+  assert.equal((await POST(request)).pendingRetry, 1);
+  assert.equal(actions.includes('record:email'), false);
+  assert.equal(actions.includes('whatsapp'), false);
+
+  actions.length = 0;
+  appsScriptAck = true;
+  assert.equal((await POST(request)).pendingRetry, 1);
+  assert.equal(actions.includes('whatsapp'), false);
+
+  actions.length = 0;
+  acknowledgement = { order_id: 1 };
+  assert.equal((await POST(request)).delivered, 2);
+  assert.equal(actions.filter((action) => action === 'whatsapp').length, 1);
+  assert.ok(actions.indexOf('send:email') < actions.indexOf('record:email'));
+  assert.ok(actions.indexOf('record:email') < actions.indexOf('whatsapp'));
+});
 
 const catalogue = loadTypeScript('../lib/teaData.ts');
 const { calculateAuthoritativeOrder } = loadTypeScript('../lib/pricing.ts', { '@/lib/teaData': catalogue });

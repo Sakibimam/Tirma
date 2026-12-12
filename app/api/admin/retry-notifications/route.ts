@@ -1,7 +1,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { checkoutDb, checkoutError, CheckoutError, checkoutResponse, sha256 } from '@/lib/checkoutServer';
-import { dispatchOrderNotification, notificationConfig } from '@/lib/notifications/notifyOrder';
+import { dispatchOrderNotification, notificationConfig, sendWhatsAppAlert } from '@/lib/notifications/notifyOrder';
 
 export async function POST(req: NextRequest) {
   try {
@@ -19,11 +19,13 @@ export async function POST(req: NextRequest) {
     const { data: jobs, error } = await db.rpc('checkout_claim_notifications', { p_lease_id: leaseId, p_mode: mode });
     if (error || !Array.isArray(jobs)) throw error || new Error('Missing notification jobs');
     const results = await Promise.allSettled(jobs.map(async (job) => {
-      if (!await dispatchOrderNotification(db, job, mode, config)) return false;
+      const order = await dispatchOrderNotification(db, job, mode, config);
+      if (!order) return false;
       const { data, error: ackError } = await db.from('order_notification_outbox')
         .update({ snapshot_delivered_at: new Date().toISOString(), lease_id: null })
         .eq('order_id', job.order_id).eq('channel', job.channel).eq('lease_id', leaseId).select('order_id').maybeSingle();
       if (ackError) throw ackError;
+      if (data && job.channel === 'email') await sendWhatsAppAlert(order);
       return Boolean(data);
     }));
     const delivered = results.filter((result) => result.status === 'fulfilled' && result.value).length;
