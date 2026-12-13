@@ -183,7 +183,7 @@ export const TeaDetail: React.FC<Props> = ({ tea, related }) => {
             </dl>
 
             <p className="mt-7 text-[0.875rem] text-bark-50">
-              Free delivery over ₹1,499 · dispatched in two working days
+              Delivery calculated at checkout · dispatched in two working days
             </p>
           </div>
         </div>

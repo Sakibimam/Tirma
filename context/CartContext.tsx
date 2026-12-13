@@ -4,14 +4,6 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { CartItem, Product } from '@/types';
 import type { StoreQuote } from '@/lib/storeQuote';
 
-/**
- * Each pack size carries its own price, so a 500 g refill is not billed at the
- * 100 g rate. Falls back to the product's base price if a size goes missing
- * (e.g. an old cart restored from localStorage after a catalogue change).
- */
-export const unitPrice = (product: Product, sizeLabel: string): number =>
-  product.packageSizes.find((s) => s.label === sizeLabel)?.price ?? product.price;
-
 interface CartContextType {
   cartItems: CartItem[];
   addToCart: (product: Product, size?: string, quantity?: number) => void;
@@ -27,7 +19,7 @@ interface CartContextType {
   discountAmount: number;
   applyDiscountCode: (code: string) => Promise<{ success: boolean; message: string }>;
   quoteReady: boolean;
-  quotedUnitPrice: (product: Product, size: string) => number;
+  quotedLineTotal: (product: Product, size: string) => number | undefined;
   removeDiscountCode: () => void;
   finalTotal: number;
   freeShippingThreshold: number;
@@ -197,8 +189,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         discountAmount,
         applyDiscountCode,
         quoteReady: quote !== null,
-        quotedUnitPrice: (product, size) => quote?.items.find((item) =>
-          item.productId === product.id && item.selectedSize === size)?.unitPrice ?? unitPrice(product, size),
+        quotedLineTotal: (product, size) => quote?.items.find((item) =>
+          item.productId === product.id && item.selectedSize === size)?.totalPrice,
         removeDiscountCode,
         finalTotal,
         freeShippingThreshold,

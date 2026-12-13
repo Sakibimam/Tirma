@@ -6,6 +6,7 @@ ALTER TABLE public.order_items ADD COLUMN IF NOT EXISTS variant_sku text REFEREN
 ALTER TABLE public.catalog_variants ADD COLUMN IF NOT EXISTS reserved_qty integer NOT NULL DEFAULT 0
   CHECK (reserved_qty >= 0 AND reserved_qty <= stock_qty);
 ALTER TABLE public.promotions ADD COLUMN IF NOT EXISTS reserved_uses integer NOT NULL DEFAULT 0 CHECK (reserved_uses >= 0);
+CREATE INDEX IF NOT EXISTS catalog_inventory_expiry ON public.orders(inventory_expires_at) WHERE payment_status = 'pending';
 
 CREATE OR REPLACE FUNCTION public.store_quote(p_items jsonb, p_code text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -118,7 +119,7 @@ DECLARE
   captured boolean := NEW.payment_status = 'paid' OR NEW.payment_status = 'refunded';
 BEGIN
   IF OLD.inventory_expires_at IS NULL THEN RETURN NEW; END IF;
-  IF OLD.payment_status = 'expired' AND captured THEN
+  IF OLD.payment_status IN ('expired', 'failed') AND captured THEN
     IF NEW.payment_status = 'refunded' THEN RETURN NEW; END IF;
     IF OLD.discount_code IS NOT NULL THEN
       UPDATE public.promotions SET used_count = used_count + 1 WHERE code = OLD.discount_code
@@ -149,6 +150,22 @@ $$;
 DROP TRIGGER IF EXISTS settle_catalog_inventory ON public.orders;
 CREATE TRIGGER settle_catalog_inventory BEFORE UPDATE OF payment_status ON public.orders
   FOR EACH ROW EXECUTE FUNCTION public.settle_catalog_inventory();
+
+CREATE OR REPLACE FUNCTION public.release_failed_catalog_payment()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NEW.status = 'pending' AND NEW.error_message = 'Provider reported a failed attempt' THEN
+    UPDATE public.orders SET payment_status = 'failed' WHERE id = NEW.order_id
+      AND payment_status = 'pending' AND inventory_expires_at IS NOT NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.release_failed_catalog_payment() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS release_failed_catalog_payment ON public.payments;
+CREATE TRIGGER release_failed_catalog_payment AFTER UPDATE OF error_message ON public.payments
+  FOR EACH ROW EXECUTE FUNCTION public.release_failed_catalog_payment();
 
 CREATE OR REPLACE FUNCTION public.checkout_expire_reservations()
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$

@@ -18,7 +18,7 @@ export const ShoppingCartDrawer: React.FC = () => {
     discountAmount,
     applyDiscountCode,
     quoteReady,
-    quotedUnitPrice,
+    quotedLineTotal,
     removeDiscountCode,
     finalTotal,
     freeShippingThreshold,
@@ -111,7 +111,7 @@ export const ShoppingCartDrawer: React.FC = () => {
           ) : (
             <ul>
               {cartItems.map((item) => {
-                const line = quotedUnitPrice(item.product, item.selectedSize) * item.quantity;
+                const line = quotedLineTotal(item.product, item.selectedSize);
                 return (
                   <li
                     key={`${item.product.id}-${item.selectedSize}`}
@@ -171,7 +171,7 @@ export const ShoppingCartDrawer: React.FC = () => {
                           </button>
                         </div>
                         <span className="tabular-nums font-display text-lg text-bark">
-                          ₹{line.toLocaleString('en-IN')}
+                          {line === undefined ? '—' : `₹${line.toLocaleString('en-IN')}`}
                         </span>
                       </div>
                     </div>
@@ -208,7 +208,7 @@ export const ShoppingCartDrawer: React.FC = () => {
 
             {discountCode && (
               <div className="mt-3 flex items-center justify-between">
-                <span className="eyebrow text-bark-70">{discountCode} applied</span>
+                <span className="eyebrow text-bark-70">{discountCode}{discountAmount > 0 ? ' applied' : ''}</span>
                 <button onClick={removeDiscountCode} className="link eyebrow text-bark-50">
                   Remove
                 </button>
@@ -218,7 +218,7 @@ export const ShoppingCartDrawer: React.FC = () => {
             <dl className="mt-5 space-y-2 text-[0.875rem]">
               <div className="flex justify-between">
                 <dt className="text-bark-70">Subtotal</dt>
-                <dd className="tabular-nums">₹{subtotal.toLocaleString('en-IN')}</dd>
+                <dd className="tabular-nums">{quoteReady ? `₹${subtotal.toLocaleString('en-IN')}` : '—'}</dd>
               </div>
               {discountAmount > 0 && (
                 <div className="flex justify-between" style={{ color: '#B5643C' }}>
@@ -229,13 +229,13 @@ export const ShoppingCartDrawer: React.FC = () => {
               <div className="flex justify-between">
                 <dt className="text-bark-70">Delivery</dt>
                 <dd className="tabular-nums">
-                  {shipping === 0 ? 'Free' : `₹${shipping.toLocaleString('en-IN')}`}
+                  {!quoteReady ? '—' : shipping === 0 ? 'Free' : `₹${shipping.toLocaleString('en-IN')}`}
                 </dd>
               </div>
               <div className="flex items-baseline justify-between border-t border-[color:var(--line)] pt-3">
                 <dt className="eyebrow">Total</dt>
                 <dd className="tabular-nums font-display text-2xl">
-                  ₹{finalTotal.toLocaleString('en-IN')}
+                  {quoteReady ? `₹${finalTotal.toLocaleString('en-IN')}` : '—'}
                 </dd>
               </div>
             </dl>

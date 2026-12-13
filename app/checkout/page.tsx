@@ -39,7 +39,7 @@ type RazorpayConstructor = new (options: {
 }) => { open(): void; on(event: string, callback: () => void): void };
 
 export default function CheckoutPage() {
-  const { cartItems, subtotal, shipping, discountAmount, discountCode, finalTotal, clearCart, quoteReady, quotedUnitPrice } = useCart();
+  const { cartItems, subtotal, shipping, discountAmount, discountCode, finalTotal, clearCart, quoteReady, quotedLineTotal } = useCart();
   const { user, accessToken } = useUser();
   const [formData, setFormData] = useState({
     name: user?.name || '', email: user?.email || '', phone: '', street: '', city: '',
@@ -138,7 +138,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({ ...draft, idempotencyKey }),
       });
       const order = await response.json();
-      if (order.code === 'checkout_expired') sessionStorage.removeItem('tirma_checkout_attempt');
+      if (order.code === 'checkout_expired' || order.code === 'checkout_failed') sessionStorage.removeItem('tirma_checkout_attempt');
       if (order.code === 'quote_changed') {
         setUpdatedQuote({ bagKey, total: order.total, subtotal: order.subtotal, discountAmount: order.discountAmount, shipping: order.shipping });
         throw new Error('Your total changed. Review the new amount before continuing.');
@@ -172,7 +172,7 @@ export default function CheckoutPage() {
         handler: (result) => { void verify(nextReceipt, result, order.testMode); },
       });
       checkout.on('payment.failed', () => {
-        setErrorMessage('The payment attempt failed. You can try again in the payment window.');
+        setErrorMessage('The payment attempt failed. Close this window and restart checkout.');
       });
       checkout.open();
     } catch (error) {
@@ -507,7 +507,9 @@ export default function CheckoutPage() {
                 </h3>
 
                 <div className="max-h-64 overflow-y-auto space-y-3 pr-1 mb-5">
-                  {cartItems.map((item) => (
+                  {cartItems.map((item) => {
+                    const total = quotedLineTotal(item.product, item.selectedSize);
+                    return (
                     <div key={`${item.product.id}-${item.selectedSize}`} className="flex items-center gap-3">
                       <div className="relative h-12 w-12 overflow-hidden rounded-soft bg-cream-200 shrink-0">
                         {item.product.photo && (
@@ -523,17 +525,18 @@ export default function CheckoutPage() {
                         </span>
                       </div>
                       <span className="tabular-nums text-xs font-medium text-bark shrink-0">
-                        ₹{(quotedUnitPrice(item.product, item.selectedSize) * item.quantity).toLocaleString('en-IN')}
+                        {total === undefined ? '—' : `₹${total.toLocaleString('en-IN')}`}
                       </span>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Price Calculations in INR */}
                 <div className="space-y-2 text-xs text-bark-70 border-t border-[color:var(--line)] pt-4 mb-6">
                   <div className="flex justify-between">
                     <span>Subtotal</span>
-                    <span className="tabular-nums font-medium text-bark">₹{quote.subtotal.toLocaleString('en-IN')}</span>
+                    <span className="tabular-nums font-medium text-bark">{quoteReady ? `₹${quote.subtotal.toLocaleString('en-IN')}` : '—'}</span>
                   </div>
                   {quote.discountAmount > 0 && (
                     <div className="flex justify-between text-clay-400">
@@ -544,12 +547,12 @@ export default function CheckoutPage() {
                   <div className="flex justify-between">
                     <span>Delivery</span>
                     <span className="font-medium text-bark">
-                      {quote.shipping === 0 ? <span className="text-garden-500">Free</span> : <span className="tabular-nums">₹{quote.shipping.toLocaleString('en-IN')}</span>}
+                      {!quoteReady ? '—' : quote.shipping === 0 ? <span className="text-garden-500">Free</span> : <span className="tabular-nums">₹{quote.shipping.toLocaleString('en-IN')}</span>}
                     </span>
                   </div>
                   <div className="border-t border-[color:var(--line)] pt-3 flex justify-between text-base font-medium text-bark">
                     <span>Total</span>
-                    <span className="font-display text-xl tabular-nums">₹{quote.total.toLocaleString('en-IN')}</span>
+                    <span className="font-display text-xl tabular-nums">{quoteReady ? `₹${quote.total.toLocaleString('en-IN')}` : '—'}</span>
                   </div>
                 </div>
 
