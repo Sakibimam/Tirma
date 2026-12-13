@@ -28,7 +28,7 @@ test('WhatsApp sends only the order summary and ignores failed, timed-out and un
   const env = { CALLMEBOT_WHATSAPP_PHONE: '+12025550123', CALLMEBOT_WHATSAPP_API_KEY: 'test-key' };
   const calls = [];
   const timeouts = [];
-  const { sendWhatsAppAlert } = loadTypeScript('../lib/notifications/notifyOrder.ts', { 'server-only': {} }, {
+  const { sendWhatsAppAlert } = loadTypeScript('../lib/notifications/notifyOrder.ts', { 'server-only': {}, '@/lib/checkoutServer': {} }, {
     process: { env }, URL, URLSearchParams,
     AbortSignal: { timeout(ms) {
       timeouts.push(ms);
@@ -271,8 +271,61 @@ test('notifications fail closed, use a fixed recipient and escape and deduplicat
   assert.equal(script.tabs['Paid Orders'][0][4], "' =example");
 });
 
+test('customer confirmations use private receipt links and sandbox sends only to the owner', () => {
+  const secret = 'example-secret-for-in-memory-test-only';
+  const reference = `TRM-${'b'.repeat(32)}`;
+  const script = notifications({ WEBHOOK_SECRET: secret, SPREADSHEET_ID: 'fixture', OWNER_NOTIFICATION_EMAIL: 'owner@example.test' });
+  const message = {
+    secret, orderReference: reference, channel: 'customer_email', deliveryKey: `${reference}:customer_email`,
+    customerEmail: 'customer@example.test', testMode: true,
+    receiptLink: `https://store.example.test/orders#reference=${reference}&receipt=${'c'.repeat(43)}`,
+  };
+  assert.equal(script.send({ ...message, receiptLink: 'javascript:alert(1)' }).success, false);
+  assert.equal(script.send(message).success, true);
+  assert.equal(script.send(message).success, true);
+  assert.equal(script.sent.length, 1);
+  assert.equal(script.sent[0].to, 'owner@example.test');
+  assert.match(script.sent[0].htmlBody, /\/orders#reference=.*&amp;receipt=/);
+  const real = notifications({ WEBHOOK_SECRET: secret, SPREADSHEET_ID: 'fixture', OWNER_NOTIFICATION_EMAIL: 'owner@example.test' });
+  assert.equal(real.send({ ...message, testMode: false }).success, true);
+  assert.equal(real.sent[0].to, 'customer@example.test');
+});
+
+test('account order history filters by the bearer identity verified by Supabase', async () => {
+  class CheckoutError extends Error {
+    constructor(status, message) { super(message); this.status = status; }
+  }
+  const token = 'verified-fixture-token';
+  const queries = [];
+  const query = {
+    select: () => query,
+    eq: (...args) => { queries.push(args); return query; },
+    order: () => query,
+    limit: () => ({ data: [{ id: 'my-order', order_items: [] }] }),
+  };
+  const db = {
+    auth: { getUser: (value) => value === token ? { data: { user: { id: 'verified-user-id' } } } : { error: true } },
+    from: (name) => { assert.equal(name, 'orders'); return query; },
+  };
+  const checkout = { CheckoutError };
+  const auth = loadTypeScript('../lib/customerAuth.ts', { 'server-only': {}, '@/lib/checkoutServer': checkout });
+  const { POST } = loadTypeScript('../app/api/orders/user/route.ts', {
+    '@/lib/checkoutServer': {
+      ...checkout, checkoutDb: () => db, rateLimit: async () => {},
+      checkoutResponse: (body) => ({ body }), checkoutError: (error) => ({ status: error.status }),
+    },
+    '@/lib/customerAuth': auth,
+    '@/lib/orderView': { orderView: ({ id }) => id },
+  });
+  const request = (bearer) => ({ headers: new Headers({ Authorization: `Bearer ${bearer}` }), userId: 'untrusted-id' });
+  assert.equal((await POST(request('invalid-fixture-token'))).status, 401);
+  assert.equal(queries.length, 0);
+  assert.equal((await POST(request(token))).body.orders[0], 'my-order');
+  assert.deepEqual(queries, [['user_id', 'verified-user-id']]);
+});
+
 const container = process.env.TIRMA_TEST_POSTGRES_CONTAINER;
-test('checkout SQL enforces role boundaries and atomic monotonic payment state', { skip: !container }, () => {
+test('checkout SQL enforces role boundaries, quotes, inventory, promotions and payment state', { skip: !container }, () => {
   const result = spawnSync('docker', ['exec', '-i', container, 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1'], {
     input: read('./test-checkout.sql'), encoding: 'utf8',
   });
@@ -298,6 +351,14 @@ test('production routes fail closed without configured services or an authentica
   assert.equal((await post('/api/orders/lookup', {})).status, 503);
   assert.equal((await post('/api/orders/user', {})).status, 401);
   assert.equal((await post('/api/admin/retry-notifications', {})).status, 401);
-  assert.equal((await fetch(new URL('/checkout', base))).status, 200);
+  const checkout = await fetch(new URL('/checkout', base));
+  assert.equal(checkout.status, 200);
+  assert.equal(checkout.headers.get('x-frame-options'), 'DENY');
+  assert.equal(checkout.headers.get('x-content-type-options'), 'nosniff');
+  const csp = checkout.headers.get('content-security-policy');
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.match(csp, /script-src [^;]*https:\/\/checkout\.razorpay\.com/);
+  assert.match(csp, /frame-src https:\/\/\*\.razorpay\.com/);
+  assert.match(csp, /connect-src [^;]*https:\/\/\*\.razorpay\.com/);
   assert.equal((await fetch(new URL('/orders', base))).status, 200);
 });

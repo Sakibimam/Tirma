@@ -89,4 +89,70 @@ BEGIN
 END;
 $$;
 
+DO $$
+DECLARE
+    cart jsonb;
+    quote jsonb;
+    sku_id text;
+    price integer;
+    owner_id uuid := '21a4b409-163f-49c2-98ca-74152b0e126a';
+    draft jsonb := '{
+      "order_reference":"TRM-catalog-test", "checkout_session_hash":"catalog-session-fixture",
+      "checkout_request_key":"5d40eec2-c64f-4818-84e6-37eb37df6887", "checkout_fingerprint":"catalog-fingerprint",
+      "receipt_token_hash":"catalog-receipt-fixture", "checkout_mode":"live", "customer_name":"Test Customer",
+      "customer_email":"customer@example.test", "shipping_address":"No real address",
+      "city":"Delhi", "state":"Delhi", "postal_code":"110001", "packaging":"eco"
+    }';
+    checkout_id bigint;
+BEGIN
+    ASSERT NOT has_function_privilege('anon', 'public.store_quote(jsonb,text)', 'EXECUTE');
+    ASSERT NOT has_table_privilege('authenticated', 'public.catalog_variants', 'SELECT');
+    SELECT sku, price_paise, jsonb_build_array(jsonb_build_object('productId', product_id, 'selectedSize', label, 'quantity', 1))
+      INTO STRICT sku_id, price, cart FROM public.catalog_variants
+      WHERE product_id = 'tirma-darjeeling-delight' ORDER BY sort_order LIMIT 1;
+    UPDATE public.catalog_variants SET stock_qty = 1 WHERE sku = sku_id;
+    INSERT INTO public.promotions (code, amount_paise, max_uses) VALUES ('SQLTEST', 1000, 1);
+    quote := public.store_quote(cart, ' sqltest ');
+    ASSERT (quote->>'subtotal')::numeric = price / 100.0;
+    ASSERT (quote->>'discountAmount')::numeric = 10;
+    ASSERT (quote->>'shippingFee')::numeric = 120;
+    ASSERT (quote->>'finalTotal')::numeric = price / 100.0 - 10 + 120;
+    draft := draft || jsonb_build_object('verified_user_id', owner_id, 'discount_code', quote->>'discountCode',
+      'subtotal', quote->'subtotal', 'discount_amount', quote->'discountAmount',
+      'shipping_fee', quote->'shippingFee', 'total_amount', quote->'finalTotal');
+    checkout_id := (public.checkout_reserve_catalog_order(draft, cart)->'order'->>'id')::bigint;
+    ASSERT (SELECT user_id FROM public.orders WHERE id = checkout_id) = owner_id;
+    ASSERT (SELECT variant_sku FROM public.order_items WHERE order_id = checkout_id) = sku_id;
+    ASSERT NOT (public.checkout_reserve_catalog_order(draft, cart)->>'created')::boolean;
+    ASSERT (SELECT reserved_qty = 1 AND stock_qty = 1 FROM public.catalog_variants WHERE sku = sku_id);
+    ASSERT (SELECT reserved_uses = 1 AND used_count = 0 FROM public.promotions WHERE code = 'SQLTEST');
+    BEGIN
+      PERFORM public.store_quote(cart, 'SQLTEST');
+      RAISE ASSERT_FAILURE USING MESSAGE = 'Accepted out-of-stock bag';
+    EXCEPTION WHEN invalid_parameter_value THEN NULL;
+    END;
+    UPDATE public.orders SET inventory_expires_at = now() WHERE id = checkout_id;
+    PERFORM public.checkout_expire_reservations();
+    ASSERT (SELECT payment_status FROM public.orders WHERE id = checkout_id) = 'expired';
+    ASSERT (SELECT reserved_qty = 0 AND stock_qty = 1 FROM public.catalog_variants WHERE sku = sku_id);
+    ASSERT (SELECT reserved_uses = 0 AND used_count = 0 FROM public.promotions WHERE code = 'SQLTEST');
+
+    draft := draft || '{"order_reference":"TRM-catalog-capture","receipt_token_hash":"catalog-capture-fixture",
+      "checkout_request_key":"5d40eec2-c64f-4818-84e6-37eb37df6888"}';
+    checkout_id := (public.checkout_reserve_catalog_order(draft, cart)->'order'->>'id')::bigint;
+    PERFORM public.checkout_attach_gateway(checkout_id, 'order_Catalog');
+    PERFORM public.checkout_apply_payment('evt_CatalogFailed', 'failed', 'order_Catalog', 'pay_Failed', NULL, NULL, 0, 'live');
+    ASSERT (SELECT payment_status FROM public.orders WHERE id = checkout_id) = 'failed';
+    ASSERT (SELECT reserved_qty = 0 AND stock_qty = 1 FROM public.catalog_variants WHERE sku = sku_id);
+    ASSERT (SELECT reserved_uses = 0 AND used_count = 0 FROM public.promotions WHERE code = 'SQLTEST');
+    ASSERT public.checkout_apply_payment('evt_Catalog', 'captured', 'order_Catalog', 'pay_Catalog',
+      ((quote->>'finalTotal')::numeric * 100)::integer, 'INR', 0, 'live') = 'paid';
+    ASSERT (SELECT reserved_qty = 0 AND stock_qty = 0 FROM public.catalog_variants WHERE sku = sku_id);
+    ASSERT (SELECT reserved_uses = 0 AND used_count = 1 FROM public.promotions WHERE code = 'SQLTEST');
+    ASSERT EXISTS (SELECT FROM public.order_notification_outbox WHERE order_id = checkout_id AND channel = 'customer_email');
+    UPDATE public.catalog_variants SET stock_qty = 1 WHERE sku = sku_id;
+    ASSERT public.store_quote(cart, 'SQLTEST')->>'discountCode' IS NULL;
+END;
+$$;
+
 ROLLBACK;
