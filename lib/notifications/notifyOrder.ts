@@ -1,7 +1,7 @@
 import 'server-only';
-import { CheckoutDb } from '@/lib/checkoutServer';
+import { CheckoutDb, receiptTokenForSessionHash } from '@/lib/checkoutServer';
 
-type Notification = { order_id: number; channel: 'sheet' | 'email' };
+type Notification = { order_id: number; channel: 'sheet' | 'email' | 'customer_email' };
 type OrderAlert = {
   orderReference: string;
   customerName: string;
@@ -29,10 +29,23 @@ export async function dispatchOrderNotification(
   db: CheckoutDb, job: Notification, mode: 'test' | 'live', config: NonNullable<ReturnType<typeof notificationConfig>>,
 ) {
   const { data: order, error } = await db.from('orders').select(
-    'order_reference,created_at,customer_name,customer_email,customer_phone,shipping_address,city,state,postal_code,packaging,total_amount,payment_status,checkout_mode',
+    'order_reference,created_at,customer_name,customer_email,customer_phone,shipping_address,city,state,postal_code,packaging,total_amount,payment_status,checkout_mode,checkout_session_hash',
   ).eq('id', job.order_id).maybeSingle();
   if (error) throw error;
   if (!order || order.payment_status !== 'paid' || order.checkout_mode !== mode) return null;
+
+  let receiptLink: string | undefined;
+  if (job.channel === 'customer_email') {
+    const base = process.env.STORE_PUBLIC_URL;
+    if (!base || !order.checkout_session_hash) return null;
+    const link = new URL('/orders', base);
+    if (link.protocol !== 'https:' || link.username || link.password) return null;
+    link.hash = new URLSearchParams({
+      reference: order.order_reference,
+      receipt: receiptTokenForSessionHash(order.order_reference, order.checkout_session_hash),
+    }).toString();
+    receiptLink = link.href;
+  }
 
   const { data: items, error: itemsError } = await db.from('order_items')
     .select('product_name,selected_size,quantity,unit_price').eq('order_id', job.order_id);
@@ -41,7 +54,10 @@ export async function dispatchOrderNotification(
   const response = await fetch(config.target, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+    body: JSON.stringify(job.channel === 'customer_email' ? {
+      secret: config.secret, channel: job.channel, deliveryKey, orderReference: order.order_reference,
+      customerEmail: order.customer_email, receiptLink, testMode: mode === 'test',
+    } : {
       secret: config.secret, channel: job.channel, deliveryKey,
       orderReference: order.order_reference, createdAt: order.created_at, testMode: mode === 'test',
       customerName: order.customer_name, customerEmail: order.customer_email, customerPhone: order.customer_phone,

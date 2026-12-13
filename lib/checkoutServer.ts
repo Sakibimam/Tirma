@@ -56,7 +56,15 @@ export function newCheckoutSession() {
 }
 
 export function receiptToken(reference: string, session: string) {
+  return receiptTokenForSessionHash(reference, sha256(session));
+}
+
+export function legacyReceiptToken(reference: string, session: string) {
   return signedToken(`receipt:${reference}:${session}`);
+}
+
+export function receiptTokenForSessionHash(reference: string, sessionHash: string) {
+  return signedToken(`receipt-v2:${reference}:${sessionHash}`);
 }
 
 export async function readLimitedBody(req: NextRequest, limit = 24_000) {
@@ -95,7 +103,7 @@ export function field(value: unknown, max: number) {
 export async function rateLimit(db: CheckoutDb, req: NextRequest, scope: string, limit: number) {
   const header = process.env.CHECKOUT_CLIENT_IP_HEADER || (process.env.VERCEL === '1' ? 'x-vercel-forwarded-for' : undefined);
   const address = header ? req.headers.get(header)?.trim() : undefined;
-  const family = address ? isIP(address) : 0;
+  const family = address && !address.includes('%') ? isIP(address) : 0;
   const client = family === 6 ? new URL(`http://[${address}]`).hostname : family === 4 ? address : 'unknown';
   const { data, error } = await db.rpc('checkout_take_rate_limit', {
     p_bucket: signedToken(`rate:${scope}:${client}`),

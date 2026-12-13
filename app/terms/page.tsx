@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Metadata } from 'next';
+import { supportEmail } from '@/lib/support';
 
 export const metadata: Metadata = {
   title: 'Delivery, returns & terms',
@@ -21,7 +22,7 @@ const SECTIONS = [
     title: 'Delivery',
     body: [
       'Orders are packed to order and dispatched within two working days. Delivery across India typically takes three to six working days depending on the pin code.',
-      'Delivery is free on orders over ₹1,499. Below that a flat ₹120 applies. You will get a tracking number by email when the parcel leaves us.',
+      'Delivery charges are shown before payment. Use your order receipt to see tracking once the parcel has shipped.',
     ],
   },
   {
@@ -83,6 +84,7 @@ export default function TermsPage() {
                     {para}
                   </p>
                 ))}
+                {s.n === '03' && <p className="text-[0.975rem] leading-[1.75] text-bark-70">Email <a className="link" href={`mailto:${supportEmail}`}>{supportEmail}</a> for help.</p>}
               </div>
             </li>
           ))}

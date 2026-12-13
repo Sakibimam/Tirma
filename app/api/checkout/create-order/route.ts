@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import {
   checkoutDb, checkoutError, CheckoutError, checkoutResponse, field, getCheckoutSession,
-  newCheckoutSession, rateLimit, readCheckoutBody, receiptToken, SESSION_COOKIE, sha256,
+  legacyReceiptToken, newCheckoutSession, rateLimit, readCheckoutBody, receiptToken, SESSION_COOKIE, sha256,
 } from '@/lib/checkoutServer';
 import { getStoreQuote } from '@/lib/storeQuote';
 import { verifiedUserId } from '@/lib/customerAuth';
@@ -92,8 +92,13 @@ export async function POST(req: NextRequest) {
     if (order.payment_status === 'expired' || (order.payment_status === 'pending' && Date.parse(order.inventory_expires_at) <= Date.now())) {
       return checkoutResponse({ code: 'checkout_expired', error: 'This checkout expired. Review your bag and try again.' }, 409);
     }
+    if (order.payment_status === 'failed') {
+      return checkoutResponse({ code: 'checkout_failed', error: 'The previous payment failed. Review your bag and try again.' }, 409);
+    }
     const amount = Math.round(Number(order.total_amount) * 100);
-    const lookupToken = receiptToken(order.order_reference, session);
+    const currentToken = receiptToken(order.order_reference, session);
+    const lookupToken = order.receipt_token_hash === sha256(currentToken) ? currentToken
+      : legacyReceiptToken(order.order_reference, session);
     if (order.receipt_token_hash !== sha256(lookupToken)) {
       throw new CheckoutError(409, 'This receipt is no longer available. Contact support.');
     }

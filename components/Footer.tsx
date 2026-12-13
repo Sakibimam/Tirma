@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { supportEmail } from '@/lib/support';
 
 const COLUMNS = [
   {
@@ -35,12 +36,27 @@ const COLUMNS = [
 export const Footer: React.FC = () => {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) return;
-    setSent(true);
-    setEmail('');
+    if (!email.trim() || sending) return;
+    setSending(true);
+    setError('');
+    setSent(false);
+    try {
+      const response = await fetch('/api/newsletter', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }),
+      });
+      if (!response.ok) throw new Error();
+      setSent(true);
+      setEmail('');
+    } catch {
+      setError('We could not save your signup. Please try again.');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -69,7 +85,7 @@ export const Footer: React.FC = () => {
                   placeholder="you@example.com"
                   className="w-full rounded-full border border-cream/25 bg-cream/10 px-5 py-3 text-[0.9375rem] text-cream outline-none transition-colors placeholder:text-cream/45 focus:border-cream/60"
                 />
-                <button type="submit" className="btn btn-light shrink-0 px-6 py-3">
+                <button type="submit" disabled={sending} className="btn btn-light shrink-0 px-6 py-3">
                   Sign up
                 </button>
               </div>
@@ -78,6 +94,7 @@ export const Footer: React.FC = () => {
                   Noted. We&rsquo;ll write when the next flush is picked.
                 </p>
               )}
+              {error && <p role="alert" className="mt-3 text-[0.875rem] text-cream/75">{error}</p>}
             </form>
           </div>
 
@@ -98,6 +115,7 @@ export const Footer: React.FC = () => {
                       </Link>
                     </li>
                   ))}
+                  {col.title === 'Help' && <li><a className="link text-[0.9375rem] text-cream/80" href={`mailto:${supportEmail}`}>Contact support</a></li>}
                 </ul>
               </div>
             ))}

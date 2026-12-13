@@ -11,10 +11,12 @@ export async function POST(req: NextRequest) {
         || !provided || !timingSafeEqual(Buffer.from(sha256(provided)), Buffer.from(sha256(key)))) {
       throw new CheckoutError(401, 'Unauthorized.');
     }
+    const db = checkoutDb();
+    const { error: expireError } = await db.rpc('checkout_expire_reservations');
+    if (expireError) throw expireError;
     const config = notificationConfig();
     const mode = process.env.RAZORPAY_MODE;
     if (!config || (mode !== 'test' && mode !== 'live')) throw new CheckoutError(503, 'Notifications are not configured.');
-    const db = checkoutDb();
     const leaseId = randomUUID();
     const { data: jobs, error } = await db.rpc('checkout_claim_notifications', { p_lease_id: leaseId, p_mode: mode });
     if (error || !Array.isArray(jobs)) throw error || new Error('Missing notification jobs');
