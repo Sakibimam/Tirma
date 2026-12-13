@@ -40,7 +40,7 @@ type RazorpayConstructor = new (options: {
 
 export default function CheckoutPage() {
   const { cartItems, subtotal, shipping, discountAmount, discountCode, finalTotal, clearCart, quoteReady, quotedUnitPrice } = useCart();
-  const { user } = useUser();
+  const { user, accessToken } = useUser();
   const [formData, setFormData] = useState({
     name: user?.name || '', email: user?.email || '', phone: '', street: '', city: '',
     state: 'Karnataka', postalCode: '', country: 'India', packaging: 'eco',
@@ -134,7 +134,7 @@ export default function CheckoutPage() {
 
       const response = await fetch('/api/checkout/create-order', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
         body: JSON.stringify({ ...draft, idempotencyKey }),
       });
       const order = await response.json();

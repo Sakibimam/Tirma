@@ -3,32 +3,31 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useUser } from '@/context/UserContext';
-import { X, User, Lock, Mail, Award, Package, LogOut, CheckCircle } from 'lucide-react';
+import { X, Mail, Package, LogOut, CheckCircle } from 'lucide-react';
 
 export const UserAuthModal: React.FC = () => {
-  const { user, isLoggedIn, isUserModalOpen, setIsUserModalOpen, login, logout, orders } = useUser();
+  const { user, isLoggedIn, isUserModalOpen, setIsUserModalOpen, login, logout } = useUser();
   const [activeTab, setActiveTab] = useState<'signin' | 'register'>('signin');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
 
+  const [sending, setSending] = useState(false);
+
   if (!isUserModalOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email) return;
-
-    login(email, name || undefined);
-    setSuccessNotice(activeTab === 'signin' ? 'Welcome back to the Tea Society.' : 'Patron account established.');
-    setTimeout(() => {
-      setSuccessNotice(null);
-    }, 2000);
-  };
-
-  const handleDemoLogin = () => {
-    login('arjun.varma@tirma-tea.org', 'Arjun Varma');
-    setSuccessNotice('Signed in with Patron Demo Account');
+    if (!email || sending) return;
+    setSending(true);
+    try {
+      await login(email, activeTab === 'register', name);
+      setSuccessNotice('If this address can sign in, a sign-in link will arrive shortly.');
+    } catch (error) {
+      setSuccessNotice(error instanceof Error ? error.message : 'Could not send a sign-in link.');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -69,9 +68,6 @@ export const UserAuthModal: React.FC = () => {
                     Orders &amp; tracking
                   </span>
                 </div>
-                <span className="tabular-nums text-xs text-bark-50">
-                  {orders.length}
-                </span>
               </Link>
             </div>
 
@@ -93,7 +89,7 @@ export const UserAuthModal: React.FC = () => {
                 Your account
               </h3>
               <p className="text-xs text-bark-50 mt-1">
-                Sign in to view orders and save your delivery details.
+                Sign in by email to view your orders.
               </p>
             </div>
 
@@ -141,7 +137,7 @@ export const UserAuthModal: React.FC = () => {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Arjun Varma"
+                    autoComplete="name"
                     className="w-full rounded-soft border border-[color:var(--line)] bg-white px-3.5 py-2 text-sm text-bark focus:border-garden-500 focus:outline-none"
                   />
                 </div>
@@ -161,42 +157,15 @@ export const UserAuthModal: React.FC = () => {
                 />
               </div>
 
-              <div>
-                <label className="block text-xs text-bark mb-1">
-                  Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded-soft border border-[color:var(--line)] bg-white px-3.5 py-2 text-sm text-bark focus:border-garden-500 focus:outline-none"
-                />
-              </div>
-
               <button
                 type="submit"
+                disabled={sending}
                 className="w-full btn btn-primary py-2.5 text-xs"
               >
-                {activeTab === 'signin' ? 'Sign in' : 'Create account'}
+                {sending ? 'Sending…' : 'Send sign-in link'}
               </button>
             </form>
 
-            <div className="relative my-5 text-center">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-[color:var(--line)]" />
-              </div>
-              <span className="relative bg-cream px-3 text-xs text-bark-50">or</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleDemoLogin}
-              className="w-full rounded-full border border-[color:var(--line)] bg-white py-2 text-xs text-bark-70 hover:bg-cream-100 transition-colors"
-            >
-              Sign in with demo account
-            </button>
           </div>
         )}
       </div>

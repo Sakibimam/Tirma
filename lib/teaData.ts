@@ -419,14 +419,6 @@ export const productsData: Product[] = [
 
 /* ------------------------------------------------------------------ */
 
-export const indexTeas = productsData.filter((p) => p.inIndex);
-
-export const getProductBySlug = (slug: string) => productsData.find((p) => p.slug === slug);
-
-export const getProductById = (id: string) => productsData.find((p) => p.id === id);
-
-/* ------------------------------------------------------------------ */
-
 export const recipesData: Recipe[] = [
   {
     id: 'r1',

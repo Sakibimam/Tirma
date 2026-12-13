@@ -1,129 +1,62 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { Order } from '@/types';
-import { productsData } from '@/lib/teaData';
+import type { Session } from '@supabase/supabase-js';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 
-interface UserProfile {
-  name: string;
-  email: string;
-  membershipTier: 'New' | 'Regular' | 'Harvest Club';
-  loyaltyPoints: number;
-}
-
-interface UserContextType {
-  user: UserProfile | null;
+type UserContextType = {
+  user: { name: string; email: string } | null;
   isLoggedIn: boolean;
-  orders: Order[];
   isUserModalOpen: boolean;
-  setIsUserModalOpen: (isOpen: boolean) => void;
-  login: (email: string, name?: string) => void;
-  logout: () => void;
-  addOrder: (order: Order) => void;
-}
+  setIsUserModalOpen: (open: boolean) => void;
+  accessToken: string | undefined;
+  login: (email: string, create: boolean, name?: string) => Promise<void>;
+  logout: () => Promise<void>;
+};
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
 
-export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [orders, setOrders] = useState<Order[]>([]);
+export function UserProvider({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null);
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
 
   useEffect(() => {
+    const client = getSupabaseBrowserClient();
+    const subscription = client?.auth.onAuthStateChange((_event, next) => setSession(next));
     try {
-      const savedUser = localStorage.getItem('tirma_user');
-      if (savedUser) {
-        setUser(JSON.parse(savedUser));
-      }
-      const savedOrders = localStorage.getItem('tirma_orders');
-      if (savedOrders) {
-        setOrders(JSON.parse(savedOrders));
-      } else {
-        const initialMockOrders: Order[] = [
-          {
-            id: 'ord-91428',
-            orderNumber: 'TRM-91428',
-            date: 'September 14, 2026',
-            status: 'In transit',
-            total: 4100, // ₹4,100
-            trackingNumber: 'TRMA-91428-IND',
-            shippingAddress: {
-              name: 'Arjun Varma',
-              street: '14/B Lavelle Road',
-              city: 'Bengaluru',
-              postalCode: '560001',
-              country: 'India',
-            },
-            items: [
-              {
-                product: productsData[0],
-                selectedSize: '30g Hand-Stamped Tin',
-                quantity: 1,
-              },
-              {
-                product: productsData[1],
-                selectedSize: '50g Airtight Tin',
-                quantity: 1,
-              },
-            ],
-          },
-        ];
-        setOrders(initialMockOrders);
-        localStorage.setItem('tirma_orders', JSON.stringify(initialMockOrders));
-      }
-    } catch (e) {
-      console.error('Error loading user state', e);
-    }
+      localStorage.removeItem('tirma_user');
+      localStorage.removeItem('tirma_orders');
+    } catch {}
+    return () => subscription?.data.subscription.unsubscribe();
   }, []);
 
-  const login = (email: string, name?: string) => {
-    const displayName = name || email.split('@')[0] || 'Friend';
-    const profile: UserProfile = {
-      name: displayName.charAt(0).toUpperCase() + displayName.slice(1),
-      email: email,
-      membershipTier: 'Regular',
-      loyaltyPoints: 450,
-    };
-    setUser(profile);
-    localStorage.setItem('tirma_user', JSON.stringify(profile));
-    setIsUserModalOpen(false);
-  };
+  const user = session?.user.email ? {
+    name: typeof session.user.user_metadata.name === 'string'
+      ? session.user.user_metadata.name : session.user.email.split('@')[0],
+    email: session.user.email,
+  } : null;
 
-  const logout = () => {
-    setUser(null);
-    localStorage.removeItem('tirma_user');
-  };
-
-  const addOrder = (order: Order) => {
-    setOrders((prev) => {
-      const updated = [order, ...prev];
-      localStorage.setItem('tirma_orders', JSON.stringify(updated));
-      return updated;
+  async function login(email: string, create: boolean, name?: string) {
+    const client = getSupabaseBrowserClient();
+    if (!client) throw new Error('Account sign-in is unavailable.');
+    const { error } = await client.auth.signInWithOtp({
+      email: email.trim(),
+      options: { shouldCreateUser: create, data: name ? { name } : undefined, emailRedirectTo: new URL('/orders', window.location.origin).href },
     });
-  };
-
-  return (
-    <UserContext.Provider
-      value={{
-        user,
-        isLoggedIn: !!user,
-        orders,
-        isUserModalOpen,
-        setIsUserModalOpen,
-        login,
-        logout,
-        addOrder,
-      }}
-    >
-      {children}
-    </UserContext.Provider>
-  );
-};
-
-export const useUser = () => {
-  const context = useContext(UserContext);
-  if (!context) {
-    throw new Error('useUser must be used within a UserProvider');
+    if (error && error.status !== 400 && error.status !== 422) throw new Error('Could not send a sign-in link. Try again shortly.');
   }
+
+  async function logout() {
+    await getSupabaseBrowserClient()?.auth.signOut();
+  }
+
+  return <UserContext.Provider value={{
+    user, isLoggedIn: !!user, isUserModalOpen, setIsUserModalOpen, accessToken: session?.access_token, login, logout,
+  }}>{children}</UserContext.Provider>;
+}
+
+export function useUser() {
+  const context = useContext(UserContext);
+  if (!context) throw new Error('useUser must be used within a UserProvider');
   return context;
-};
+}

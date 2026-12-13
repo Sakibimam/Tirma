@@ -5,6 +5,7 @@ import {
   newCheckoutSession, rateLimit, readCheckoutBody, receiptToken, SESSION_COOKIE, sha256,
 } from '@/lib/checkoutServer';
 import { getStoreQuote } from '@/lib/storeQuote';
+import { verifiedUserId } from '@/lib/customerAuth';
 import { reconcileGatewayOrder, validProviderId } from '@/lib/paymentState';
 import { getRazorpayClient, getRazorpayConfigStatus } from '@/lib/razorpay';
 
@@ -25,6 +26,7 @@ export async function POST(req: NextRequest) {
     if (!session) throw new CheckoutError(400, 'Restart checkout to establish your session.');
     const db = checkoutDb();
     await rateLimit(db, req, 'create-order', 30);
+    const userId = await verifiedUserId(db, req);
     const config = getRazorpayConfigStatus();
     const razorpay = getRazorpayClient();
     if (!razorpay || !config.webhookSecretPresent || (config.mode !== 'test' && config.mode !== 'live')) {
@@ -55,7 +57,7 @@ export async function POST(req: NextRequest) {
     }
 
     const sessionHash = sha256(session);
-    const fingerprint = sha256(JSON.stringify([contact, body.items, body.discountCode, body.expectedAmount, config.mode]));
+    const fingerprint = sha256(JSON.stringify([contact, body.items, body.discountCode, body.expectedAmount, config.mode, userId]));
     const { data: existing, error: existingError } = await db.from('orders').select('*')
       .eq('checkout_session_hash', sessionHash).eq('checkout_request_key', requestKey).maybeSingle();
     if (existingError) throw existingError;
@@ -75,7 +77,7 @@ export async function POST(req: NextRequest) {
     const { data: reserved, error } = existing ? { data: { created: false, order: existing }, error: null } :
       await db.rpc('checkout_reserve_catalog_order', {
       p_order: {
-        ...contact, ...totals, order_reference: reference, checkout_session_hash: sessionHash,
+        ...contact, ...totals, order_reference: reference, checkout_session_hash: sessionHash, verified_user_id: userId,
         checkout_request_key: requestKey, checkout_fingerprint: fingerprint, checkout_mode: config.mode,
         receipt_token_hash: sha256(receiptToken(reference, session)),
       },
