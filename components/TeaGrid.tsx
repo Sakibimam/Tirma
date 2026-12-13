@@ -2,9 +2,8 @@
 
 import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { productsData } from '@/lib/teaData';
 import { TeaCard } from './TeaCard';
-import type { TeaCategory } from '@/types';
+import type { Product, TeaCategory } from '@/types';
 
 const FILTERS: { label: string; value: TeaCategory | 'All' }[] = [
   { label: 'Everything', value: 'All' },
@@ -14,7 +13,7 @@ const FILTERS: { label: string; value: TeaCategory | 'All' }[] = [
   { label: 'Sets', value: 'Sets' },
 ];
 
-export const TeaGrid: React.FC = () => {
+export const TeaGrid: React.FC<{ products: Product[] }> = ({ products }) => {
   const params = useSearchParams();
   const [filter, setFilter] = useState<TeaCategory | 'All'>(
     (params.get('c') as TeaCategory | null) ?? 'All'
@@ -24,19 +23,22 @@ export const TeaGrid: React.FC = () => {
 
   const teas = useMemo(
     () =>
-      productsData.filter(
+      products.filter(
         (p) =>
           (filter === 'All' || p.category === filter) &&
           (!milkOnly || p.takesMilk) &&
           (!noCaffeine || p.caffeineLevel === 'None')
       ),
-    [filter, milkOnly, noCaffeine]
+    [products, filter, milkOnly, noCaffeine]
   );
+  const filters = [...FILTERS, ...Array.from(new Set(products.map((p) => p.category)))
+    .filter((category) => !FILTERS.some((f) => f.value === category))
+    .map((category) => ({ label: category, value: category }))];
 
   return (
     <div className="mx-auto max-w-shell px-6 pb-24 sm:px-10 lg:px-16">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-3 border-b border-[color:var(--line)] pb-6">
-        {FILTERS.map((f) => (
+        {filters.map((f) => (
           <button
             key={f.value}
             onClick={() => setFilter(f.value)}

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useCart, unitPrice } from '@/context/CartContext';
+import { useCart } from '@/context/CartContext';
 import Image from 'next/image';
 
 export const ShoppingCartDrawer: React.FC = () => {
@@ -17,6 +17,8 @@ export const ShoppingCartDrawer: React.FC = () => {
     discountCode,
     discountAmount,
     applyDiscountCode,
+    quoteReady,
+    quotedUnitPrice,
     removeDiscountCode,
     finalTotal,
     freeShippingThreshold,
@@ -43,17 +45,17 @@ export const ShoppingCartDrawer: React.FC = () => {
 
   if (!isCartOpen) return null;
 
-  const handleApplyCode = (e: React.FormEvent) => {
+  const handleApplyCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputCode.trim()) return;
-    const res = applyDiscountCode(inputCode);
+    const res = await applyDiscountCode(inputCode);
     setDiscountMsg({ success: res.success, text: res.message });
     if (res.success) setInputCode('');
   };
 
   const progress = Math.min(
     100,
-    ((freeShippingThreshold - amountNeededForFreeShipping) / freeShippingThreshold) * 100
+    freeShippingThreshold > 0 ? ((freeShippingThreshold - amountNeededForFreeShipping) / freeShippingThreshold) * 100 : 0
   );
 
   return (
@@ -75,7 +77,7 @@ export const ShoppingCartDrawer: React.FC = () => {
         {/* Free-delivery progress. A single honest line. */}
         <div className="border-b border-[color:var(--line)] px-6 py-4">
           <p className="eyebrow text-bark-70">
-            {amountNeededForFreeShipping > 0
+            {!quoteReady ? 'Delivery calculated for your bag' : amountNeededForFreeShipping > 0
               ? `₹${amountNeededForFreeShipping.toLocaleString('en-IN')} more for free delivery`
               : 'Free delivery applied'}
           </p>
@@ -109,7 +111,7 @@ export const ShoppingCartDrawer: React.FC = () => {
           ) : (
             <ul>
               {cartItems.map((item) => {
-                const line = unitPrice(item.product, item.selectedSize) * item.quantity;
+                const line = quotedUnitPrice(item.product, item.selectedSize) * item.quantity;
                 return (
                   <li
                     key={`${item.product.id}-${item.selectedSize}`}

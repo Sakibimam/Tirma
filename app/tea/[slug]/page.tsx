@@ -1,25 +1,27 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { productsData, getProductBySlug } from '@/lib/teaData';
+import { getCatalog } from '@/lib/catalog';
 import { TeaDetail } from '@/components/TeaDetail';
 
 interface Props {
   params: Promise<{ slug: string }>;
 }
 
-export function generateStaticParams() {
-  return productsData.map((p) => ({ slug: p.slug }));
+export const revalidate = 60;
+
+export async function generateStaticParams() {
+  return (await getCatalog()).map((p) => ({ slug: p.slug }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const tea = getProductBySlug(slug);
+  const tea = (await getCatalog()).find((p) => p.slug === slug);
   if (!tea) return { title: 'Not found' };
 
   return {
     title: tea.title,
-    description: `${tea.pitch} ${tea.origin}, ${tea.harvest}. ₹${tea.price} for ${tea.baseWeight}.`,
+    description: [tea.pitch, tea.origin, tea.harvest, `₹${tea.price}${tea.baseWeight ? ` for ${tea.baseWeight}` : ''}.`].filter(Boolean).join(' '),
     openGraph: {
       title: `${tea.title} — TIRMA`,
       description: tea.pitch,
@@ -30,10 +32,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function TeaPage({ params }: Props) {
   const { slug } = await params;
-  const tea = getProductBySlug(slug);
+  const products = await getCatalog();
+  const tea = products.find((p) => p.slug === slug);
   if (!tea) notFound();
 
-  const related = productsData.filter((p) => p.id !== tea.id).slice(0, 3);
+  const related = products.filter((p) => p.id !== tea.id).slice(0, 3);
 
   const jsonLd = {
     '@context': 'https://schema.org',

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { productsData, recipesData, standards } from '@/lib/teaData';
+import { recipesData, standards } from '@/lib/teaData';
+import { getCatalog } from '@/lib/catalog';
 import { checkoutDb, checkoutError, rateLimit, readCheckoutBody } from '@/lib/checkoutServer';
 
 /**
@@ -11,8 +12,8 @@ import { checkoutDb, checkoutError, rateLimit, readCheckoutBody } from '@/lib/ch
  */
 
 // Build grounded knowledge context from lib/teaData.ts
-function buildGroundedSystemPrompt(): string {
-  const catalogContext = productsData
+async function buildGroundedSystemPrompt(): Promise<string> {
+  const catalogContext = (await getCatalog())
     .map((p) => {
       const sizes = p.packageSizes.map((s) => `${s.label} (₹${s.price})`).join(', ');
       return `[Product: ${p.title} (${p.category})]
@@ -20,16 +21,16 @@ function buildGroundedSystemPrompt(): string {
 - Base Price: ₹${p.price} | Pack Sizes: ${sizes}
 - Origin: ${p.origin} (Elevation: ${p.elevation})
 - Harvest: ${p.harvest}
-- Takes Milk: ${p.takesMilk ? 'YES' : 'NO'}
+- Takes Milk: ${p.takesMilk === undefined ? 'Not specified' : p.takesMilk ? 'YES' : 'NO'}
 - Caffeine Level: ${p.caffeineLevel}
-- Flavor Notes: ${p.flavorNotes.join(', ')}
+- Flavor Notes: ${p.flavorNotes?.join(', ') ?? 'Not specified'}
 - Description: ${p.description}
 - Brewing Parameters:
-  * Water Temp: ${p.brewingGuide.temp}
-  * Ratio: ${p.brewingGuide.ratio}
-  * Steep Time: ${p.brewingGuide.steepTime}
-  * Milk Guidance: ${p.brewingGuide.withMilk || (p.takesMilk ? 'Best with milk' : 'Drink black, never add milk')}
-- Ingredients: ${p.ingredients.join(', ')}
+  * Water Temp: ${p.brewingGuide?.temp ?? 'Not specified'}
+  * Ratio: ${p.brewingGuide?.ratio ?? 'Not specified'}
+  * Steep Time: ${p.brewingGuide?.steepTime ?? 'Not specified'}
+  * Milk Guidance: ${p.brewingGuide?.withMilk ?? 'Not specified'}
+- Ingredients: ${p.ingredients?.join(', ') ?? 'Not specified'}
 - In Stock: ${p.inStock ? 'Yes' : 'Out of stock / Upcoming'}`;
     })
     .join('\n\n');
@@ -63,7 +64,7 @@ ${recipesContext}
 
 BEHAVIORAL & GROUNDING RULES (STRICT):
 1. TRUTHFULNESS & GROUNDING: Only recommend and describe teas from Tirma's official catalog above. Never invent varieties, infusions, matcha, herbal teas, or flavors not produced by Tirma.
-2. STOCK STATUS: Note that "Masala Chai, Whole Spice" is currently upcoming / out of stock. All other 6 products are currently available.
+2. STOCK STATUS: Use only the availability stated in the catalog above.
 3. HEALTH CLAIMS: Never make medicinal, clinical, or therapeutic health claims (e.g., curing diseases, preventing illnesses, or weight loss miracles). You may only discuss natural sensory qualities, comfort, digestion warmth from whole spices (ginger/cardamom), and natural antioxidants/L-theanine present in authentic Camellia sinensis.
 4. MILK GUIDANCE:
    - Darjeeling Delight: Orthodox leaf. Drink black. NEVER recommend milk (milk fats mask the delicate muscatel aromatics).
@@ -138,7 +139,7 @@ export async function POST(req: NextRequest) {
     }
 
     // 4. Construct Gemini API Request
-    const systemPrompt = buildGroundedSystemPrompt();
+    const systemPrompt = await buildGroundedSystemPrompt();
 
     // Map conversation history to Gemini contents structure.
     // Gemini API constraints:

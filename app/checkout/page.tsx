@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import Script from 'next/script';
-import { useCart, unitPrice } from '@/context/CartContext';
+import { useCart } from '@/context/CartContext';
 import { useUser } from '@/context/UserContext';
 import { readCheckoutReceipt, saveCheckoutReceipt } from '@/lib/checkoutReceipt';
 import type { CheckoutReceipt } from '@/lib/checkoutReceipt';
@@ -39,7 +39,7 @@ type RazorpayConstructor = new (options: {
 }) => { open(): void; on(event: string, callback: () => void): void };
 
 export default function CheckoutPage() {
-  const { cartItems, subtotal, shipping, discountAmount, discountCode, finalTotal, clearCart } = useCart();
+  const { cartItems, subtotal, shipping, discountAmount, discountCode, finalTotal, clearCart, quoteReady, quotedUnitPrice } = useCart();
   const { user } = useUser();
   const [formData, setFormData] = useState({
     name: user?.name || '', email: user?.email || '', phone: '', street: '', city: '',
@@ -111,7 +111,7 @@ export default function CheckoutPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cartItems.length || submitting.current) return;
+    if (!cartItems.length || !quoteReady || submitting.current) return;
     const Razorpay = (window as Window & { Razorpay?: RazorpayConstructor }).Razorpay;
     if (!Razorpay) {
       setErrorMessage('The payment form did not load. Refresh the page and try again.');
@@ -138,6 +138,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({ ...draft, idempotencyKey }),
       });
       const order = await response.json();
+      if (order.code === 'checkout_expired') sessionStorage.removeItem('tirma_checkout_attempt');
       if (order.code === 'quote_changed') {
         setUpdatedQuote({ bagKey, total: order.total, subtotal: order.subtotal, discountAmount: order.discountAmount, shipping: order.shipping });
         throw new Error('Your total changed. Review the new amount before continuing.');
@@ -522,7 +523,7 @@ export default function CheckoutPage() {
                         </span>
                       </div>
                       <span className="tabular-nums text-xs font-medium text-bark shrink-0">
-                        ₹{(unitPrice(item.product, item.selectedSize) * item.quantity).toLocaleString('en-IN')}
+                        ₹{(quotedUnitPrice(item.product, item.selectedSize) * item.quantity).toLocaleString('en-IN')}
                       </span>
                     </div>
                   ))}
@@ -555,7 +556,7 @@ export default function CheckoutPage() {
                 {/* Submit CTA */}
                 <button
                   type="submit"
-                  disabled={isProcessing}
+                  disabled={isProcessing || !quoteReady}
                   className="btn btn-primary w-full py-3.5 text-sm"
                 >
                   {isProcessing ? (
@@ -564,7 +565,7 @@ export default function CheckoutPage() {
                       <span>{processingStatus || 'Processing...'}</span>
                     </>
                   ) : (
-                    <span>Pay ₹{quote.total.toLocaleString('en-IN')}</span>
+                    <span>{quoteReady ? `Pay ₹${quote.total.toLocaleString('en-IN')}` : 'Waiting for an available quote'}</span>
                   )}
                 </button>
 

@@ -4,7 +4,7 @@ import {
   checkoutDb, checkoutError, CheckoutError, checkoutResponse, field, getCheckoutSession,
   newCheckoutSession, rateLimit, readCheckoutBody, receiptToken, SESSION_COOKIE, sha256,
 } from '@/lib/checkoutServer';
-import { calculateAuthoritativeOrder, RawCartItemInput } from '@/lib/pricing';
+import { getStoreQuote } from '@/lib/storeQuote';
 import { reconcileGatewayOrder, validProviderId } from '@/lib/paymentState';
 import { getRazorpayClient, getRazorpayConfigStatus } from '@/lib/razorpay';
 
@@ -54,58 +54,49 @@ export async function POST(req: NextRequest) {
       throw new CheckoutError(400, 'Enter a valid Indian delivery address and contact details.');
     }
 
-    let quote;
-    try {
-      quote = calculateAuthoritativeOrder(body.items as RawCartItemInput[], field(body.discountCode, 50));
-    } catch (error) {
-      throw new CheckoutError(400, error instanceof Error ? error.message : 'Your bag is invalid.');
-    }
-    const amount = Math.round(quote.finalTotal * 100);
-    const totals = {
+    const sessionHash = sha256(session);
+    const fingerprint = sha256(JSON.stringify([contact, body.items, body.discountCode, body.expectedAmount, config.mode]));
+    const { data: existing, error: existingError } = await db.from('orders').select('*')
+      .eq('checkout_session_hash', sessionHash).eq('checkout_request_key', requestKey).maybeSingle();
+    if (existingError) throw existingError;
+    const quote = existing ? null : await getStoreQuote(db, body.items, field(body.discountCode, 50));
+    const totals = quote ? {
       subtotal: quote.subtotal,
       discount_code: quote.discountCode,
       discount_amount: quote.discountAmount,
       shipping_fee: quote.shippingFee,
       total_amount: quote.finalTotal,
-    };
-    if (body.expectedAmount !== amount) {
-      return checkoutResponse({ code: 'quote_changed', amount, total: quote.finalTotal,
+    } : {};
+    if (quote && body.expectedAmount !== Math.round(quote.finalTotal * 100)) {
+      return checkoutResponse({ code: 'quote_changed', amount: Math.round(quote.finalTotal * 100), total: quote.finalTotal,
         subtotal: quote.subtotal, discountAmount: quote.discountAmount, shipping: quote.shippingFee }, 409);
     }
-    const items = quote.items.map((item) => ({
-      product_id: item.productId, product_name: item.productTitle, selected_size: item.selectedSize,
-      quantity: item.quantity, unit_price: item.unitPrice,
-    }));
-    const fingerprint = sha256(JSON.stringify([contact, totals, items, config.mode]));
     const reference = `TRM-${randomUUID().replaceAll('-', '')}`;
-    const { data: reserved, error } = await db.rpc('checkout_reserve_order', {
+    const { data: reserved, error } = existing ? { data: { created: false, order: existing }, error: null } :
+      await db.rpc('checkout_reserve_catalog_order', {
       p_order: {
-        ...contact, ...totals, order_reference: reference, checkout_session_hash: sha256(session),
+        ...contact, ...totals, order_reference: reference, checkout_session_hash: sessionHash,
         checkout_request_key: requestKey, checkout_fingerprint: fingerprint, checkout_mode: config.mode,
         receipt_token_hash: sha256(receiptToken(reference, session)),
       },
-      p_items: items,
+      p_items: body.items,
     });
+    if (error?.code === '22023' || error?.code === '40001') throw new CheckoutError(409, error.message);
     if (error || !reserved?.order) throw error || new Error('Missing reservation');
     const order = reserved.order;
     if (order.checkout_fingerprint !== fingerprint) {
       throw new CheckoutError(409, 'This checkout attempt was already used for a different bag or address.');
     }
+    if (order.payment_status === 'expired' || (order.payment_status === 'pending' && Date.parse(order.inventory_expires_at) <= Date.now())) {
+      return checkoutResponse({ code: 'checkout_expired', error: 'This checkout expired. Review your bag and try again.' }, 409);
+    }
+    const amount = Math.round(Number(order.total_amount) * 100);
     const lookupToken = receiptToken(order.order_reference, session);
     if (order.receipt_token_hash !== sha256(lookupToken)) {
       throw new CheckoutError(409, 'This receipt is no longer available. Contact support.');
     }
     let gatewayOrderId: string;
-    if (reserved.created) {
-      const gatewayOrder = await razorpay.orders.create({
-        amount, currency: 'INR', receipt: order.order_reference,
-      });
-      if (!validProviderId(gatewayOrder.id, 'order') || Number(gatewayOrder.amount) !== amount || gatewayOrder.currency !== 'INR' || gatewayOrder.receipt !== order.order_reference) {
-        throw new Error('Unexpected provider order');
-      }
-      gatewayOrderId = gatewayOrder.id;
-    } else {
-      const { data: payment, error: paymentError } = await db.from('payments').select('gateway_order_id')
+    const { data: payment, error: paymentError } = await db.from('payments').select('gateway_order_id')
         .eq('order_id', order.id).eq('gateway', 'razorpay').maybeSingle();
       if (paymentError) throw paymentError;
       if (payment?.gateway_order_id) {
@@ -113,12 +104,21 @@ export async function POST(req: NextRequest) {
       } else {
         const matches = await razorpay.orders.all({ receipt: order.order_reference });
         const candidates = matches.items.filter((item) => item.receipt === order.order_reference);
-        if (candidates.length !== 1 || !validProviderId(candidates[0].id, 'order')
-          || Number(candidates[0].amount) !== amount || candidates[0].currency !== 'INR') {
+        if (candidates.length > 1) {
           throw new CheckoutError(409, 'This order is still being reconciled. Retry shortly or contact support.');
         }
-        gatewayOrderId = candidates[0].id;
-      }
+        let gatewayOrder = candidates[0];
+        if (!gatewayOrder) {
+          const { data: claimed, error: claimError } = await db.rpc('checkout_claim_gateway_creation', { p_id: order.id });
+          if (claimError) throw claimError;
+          if (!claimed) throw new CheckoutError(409, 'This order is being prepared. Retry shortly.');
+          gatewayOrder = await razorpay.orders.create({ amount, currency: 'INR', receipt: order.order_reference });
+        }
+        if (!validProviderId(gatewayOrder.id, 'order') || Number(gatewayOrder.amount) !== amount
+            || gatewayOrder.currency !== 'INR' || gatewayOrder.receipt !== order.order_reference) {
+          throw new Error('Unexpected provider order');
+        }
+        gatewayOrderId = gatewayOrder.id;
     }
     const { error: attachError } = await db.rpc('checkout_attach_gateway', {
       p_order_id: order.id, p_gateway_order_id: gatewayOrderId,
@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
     return checkoutResponse({
       success: true, orderReference: order.order_reference, lookupToken, razorpayOrderId: gatewayOrderId,
       amount, currency: 'INR', keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.trim(),
-      status, finalTotal: quote.finalTotal, trackingNumber: order.tracking_number,
+      status, finalTotal: Number(order.total_amount), trackingNumber: order.tracking_number,
       testMode: config.mode === 'test',
     });
   } catch (error) {

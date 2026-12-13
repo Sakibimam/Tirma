@@ -19,8 +19,9 @@ export const TeaDetail: React.FC<Props> = ({ tea, related }) => {
   const [shot, setShot] = useState(tea.photo ?? '');
 
   const baseGrams = tea.packageSizes[0]?.grams ?? size.grams;
-  const cups = Math.max(1, Math.round(tea.cupsPerPack * (size.grams / baseGrams)));
-  const perCup = Math.round(size.price / cups);
+  const cups = tea.cupsPerPack && size.grams && baseGrams
+    ? Math.max(1, Math.round(tea.cupsPerPack * (size.grams / baseGrams))) : null;
+  const perCup = cups ? Math.round(size.price / cups) : null;
 
   const gallery = [tea.photo, ...(tea.extraPhotos ?? [])].filter(Boolean) as string[];
 
@@ -87,7 +88,7 @@ export const TeaDetail: React.FC<Props> = ({ tea, related }) => {
             </p>
 
             <div className="mt-7 flex flex-wrap gap-2">
-              {tea.flavorNotes.map((n) => (
+              {tea.flavorNotes?.map((n) => (
                 <span
                   key={n}
                   className="rounded-full bg-cream-200/80 px-3.5 py-1.5 text-[0.8125rem] text-bark-70"
@@ -128,9 +129,9 @@ export const TeaDetail: React.FC<Props> = ({ tea, related }) => {
                 <span className="font-display text-[2rem] leading-none">
                   ₹{(size.price * qty).toLocaleString('en-IN')}
                 </span>
-                <p className="mt-1 text-[0.8125rem] text-bark-50">
+                {perCup !== null && <p className="mt-1 text-[0.8125rem] text-bark-50">
                   about ₹{perCup} a cup · {size.grams} g
-                </p>
+                </p>}
               </div>
 
               <div className="flex items-center gap-1 rounded-full border border-[color:var(--line)] bg-cream px-1">
@@ -155,10 +156,10 @@ export const TeaDetail: React.FC<Props> = ({ tea, related }) => {
 
               <button
                 onClick={() => addToCart(tea, size.label, qty)}
-                disabled={!tea.inStock || tea.isUpcoming}
+                disabled={!tea.inStock || tea.isUpcoming || size.inStock === false}
                 className="btn btn-primary ml-auto disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {tea.isUpcoming ? 'Upcoming blend' : tea.inStock ? 'Add to bag' : 'Out of stock'}
+                {tea.isUpcoming ? 'Upcoming blend' : tea.inStock && size.inStock !== false ? 'Add to bag' : 'Out of stock'}
                 <span className="arrow" aria-hidden="true">
                   →
                 </span>
@@ -171,9 +172,9 @@ export const TeaDetail: React.FC<Props> = ({ tea, related }) => {
                 ['Elevation', tea.elevation],
                 ['Harvest', tea.harvest],
                 ['Caffeine', tea.caffeineLevel === 'None' ? 'None at all' : tea.caffeineLevel],
-                ['Takes milk', tea.takesMilk ? 'Yes' : 'No'],
-                ['Re-steeps', `${tea.brewingGuide.infusions}`],
-              ].map(([k, v]) => (
+                ['Takes milk', tea.takesMilk === undefined ? null : tea.takesMilk ? 'Yes' : 'No'],
+                ['Re-steeps', tea.brewingGuide?.infusions],
+              ].filter(([, value]) => value != null && value !== '').map(([k, v]) => (
                 <div key={k}>
                   <dt className="text-xs text-bark-50">{k}</dt>
                   <dd className="mt-1 text-[0.9375rem] leading-snug">{v}</dd>
@@ -202,6 +203,7 @@ export const TeaDetail: React.FC<Props> = ({ tea, related }) => {
 
           <div className="lg:col-span-5">
             <div className="rounded-card bg-white/70 p-7 shadow-lift">
+              {tea.brewingGuide && <>
               <h2 className="font-display text-[1.375rem]">How to brew it</h2>
               <dl className="mt-5 space-y-3.5">
                 {[
@@ -229,12 +231,13 @@ export const TeaDetail: React.FC<Props> = ({ tea, related }) => {
                   </p>
                 </div>
               )}
+              </>}
 
               <h3 className="mt-7 text-xs text-bark-50">
                 In the pack
               </h3>
               <ul className="mt-2.5 space-y-1.5">
-                {tea.ingredients.map((ing) => (
+                {tea.ingredients?.map((ing) => (
                   <li key={ing} className="text-[0.9375rem] text-bark-70">
                     {ing}
                   </li>

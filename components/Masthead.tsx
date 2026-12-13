@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { useUser } from '@/context/UserContext';
 import { SearchModal } from './SearchModal';
+import type { Product } from '@/types';
 import { UserAuthModal } from './UserAuthModal';
 import { ShoppingCartDrawer } from './ShoppingCartDrawer';
 
@@ -20,7 +21,7 @@ const NAV = [
  * Transparent over the hero photograph, cream once you scroll past it, so the
  * home page opens on the garden rather than on a bar.
  */
-export const Masthead: React.FC = () => {
+export const Masthead: React.FC<{ products: Product[] }> = ({ products }) => {
   const pathname = usePathname();
   const { totalItems, setIsCartOpen } = useCart();
   const { isLoggedIn, setIsUserModalOpen, user } = useUser();
@@ -154,7 +155,7 @@ export const Masthead: React.FC = () => {
         )}
       </header>
 
-      <SearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
+      <SearchModal products={products} isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
       <UserAuthModal />
       <ShoppingCartDrawer />
     </>

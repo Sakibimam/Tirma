@@ -1,8 +1,4 @@
-export type TeaCategory =
-  | 'Black Tea'
-  | 'Green Tea'
-  | 'Spiced Blend'
-  | 'Sets';
+export type TeaCategory = string;
 
 /**
  * Every tea carries the colour it actually pours. The whole site is keyed off
@@ -39,28 +35,26 @@ export interface Product {
   price: number; // INR
   originalPrice?: number; // INR
   /** Weight the base price buys, e.g. "100 g". */
-  baseWeight: string;
+  baseWeight?: string;
   /** Roughly how many cups that weight makes — the honest unit price story. */
-  cupsPerPack: number;
-  rating: number;
-  reviewCount: number;
+  cupsPerPack?: number;
   /** Real photography, once it exists. Unset -> the illustrated LiquorPlate. */
   photo?: string;
   extraPhotos?: string[];
   description: string;
   story: string;
-  packageSizes: { label: string; grams: number; price: number }[];
-  origin: string;
+  packageSizes: { sku?: string; label: string; grams?: number; price: number; inStock?: boolean }[];
+  origin?: string;
   /** Real elevation. Assam is lowland; say so. */
-  elevation: string;
-  harvest: string;
+  elevation?: string;
+  harvest?: string;
   pluckingStandard?: string;
-  flavorNotes: string[];
+  flavorNotes?: string[];
   palateDescription?: string;
-  caffeineLevel: 'None' | 'Low' | 'Medium' | 'High';
+  caffeineLevel?: 'None' | 'Low' | 'Medium' | 'High';
   /** Drinks well with milk? Decides the "for your chai" filter. */
-  takesMilk: boolean;
-  brewingGuide: {
+  takesMilk?: boolean;
+  brewingGuide?: {
     temp: string;
     ratio: string;
     steepTime: string;
@@ -123,17 +117,6 @@ export interface JournalPost {
     }[];
     conclusion: string;
   };
-}
-
-export interface Testimonial {
-  id: string;
-  name: string;
-  role: string;
-  location: string;
-  quote: string;
-  rating: number;
-  productMentioned: string;
-  avatar: string;
 }
 
 export interface CartItem {

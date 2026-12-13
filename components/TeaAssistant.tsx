@@ -37,7 +37,7 @@ const SAMPLE_ANSWERS: Record<string, string> = {
   'What spices are cracked into Dhaba Mix?':
     'Dhaba Mix combines high-fire Upper Assam CTC with coarse-cracked sun-dried ginger root, Malabar cloves, and green cardamom pods. They are smashed whole rather than powdered, so the essential oils stay intact until the boil.',
   'What is included in The Index Box?':
-    'The Index Box contains four signature teas (25g each): Darjeeling Delight, Kadak Chai, Regular Everyday Assam CTC, and Green Tea (approx. 40 cups total). It also comes with exact brewing cards and a ₹300 credit toward your next full-size order.',
+    'The Index Box contains four signature teas (25g each): Darjeeling Delight, Kadak Chai, Regular Everyday Assam CTC, and Green Tea (approx. 40 cups total). It also comes with exact brewing cards.',
 };
 
 export const TeaAssistant: React.FC = () => {

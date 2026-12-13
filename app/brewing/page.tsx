@@ -2,7 +2,8 @@ import React from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
-import { recipesData, getProductById } from '@/lib/teaData';
+import { recipesData } from '@/lib/teaData';
+import { getCatalog } from '@/lib/catalog';
 
 export const metadata: Metadata = {
   title: 'Brewing',
@@ -10,7 +11,8 @@ export const metadata: Metadata = {
     'How to brew it: milk tea done properly, highway dhaba chai, cold-brew green, and Darjeeling orthodox steep.',
 };
 
-export default function BrewingPage() {
+export default async function BrewingPage() {
+  const products = await getCatalog().catch(() => []);
   return (
     <div className="bg-cream">
       <header className="border-b border-[color:var(--line)]">
@@ -29,7 +31,7 @@ export default function BrewingPage() {
 
       <ul className="mx-auto grid max-w-shell gap-x-16 px-6 pb-24 sm:px-10 md:grid-cols-2 lg:px-16">
         {recipesData.map((r, i) => {
-          const tea = r.pairedTeaId ? getProductById(r.pairedTeaId) : undefined;
+          const tea = products.find((product) => product.id === r.pairedTeaId);
           return (
             <li key={r.id} className="border-b border-[color:var(--line)]">
               <Link href={`/brewing/${r.slug}`} className="group block py-12">

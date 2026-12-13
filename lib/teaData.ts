@@ -1,4 +1,4 @@
-import { Product, Recipe, JournalPost, Testimonial } from '@/types';
+import { Product, Recipe, JournalPost } from '@/types';
 
 /* ------------------------------------------------------------------ *
  * The index teas carry the site's colour. Everything else in the
@@ -29,8 +29,6 @@ export const productsData: Product[] = [
     originalPrice: 650,
     baseWeight: '100 g',
     cupsPerPack: 40,
-    rating: 4.96,
-    reviewCount: 210,
     description:
       'Plucked from high-elevation Himalayan slopes in Kurseong and Mirik. Delicate whole orthodox leaves rolled gently by hand to preserve the golden tips. Pours an amber gold cup with complex notes of muscatel grape, dried apricot, and wildflower honey.',
     story:
@@ -91,8 +89,6 @@ export const productsData: Product[] = [
     originalPrice: 390,
     baseWeight: '250 g',
     cupsPerPack: 100,
-    rating: 4.93,
-    reviewCount: 340,
     description:
       'An uncompromising, high-fire CTC selected for intense liquor density and immediate punch. Developed for tea drinkers who want deep colour and astringent bite within ninety seconds of hitting boiling milk.',
     story:
@@ -152,8 +148,6 @@ export const productsData: Product[] = [
     originalPrice: 360,
     baseWeight: '250 g',
     cupsPerPack: 100,
-    rating: 4.88,
-    reviewCount: 512,
     description:
       'Crush-tear-curl from the gardens of Upper Assam. Strong, quick and red in the cup. This is what you make at seven in the morning with milk and too little time: pure whole BOP leaf with zero sweepings or filler dust.',
     story:
@@ -215,8 +209,6 @@ export const productsData: Product[] = [
     originalPrice: 490,
     baseWeight: '100 g',
     cupsPerPack: 40,
-    rating: 4.87,
-    reviewCount: 184,
     description:
       'Pan-fired within hours of harvest to halt oxidation naturally. Unlike industrial steamed greens that taste like bitter grass, pan-firing gives a nutty, gentle, pale-jade liquor with low astringency.',
     story:
@@ -273,8 +265,6 @@ export const productsData: Product[] = [
     originalPrice: 420,
     baseWeight: '200 g',
     cupsPerPack: 60,
-    rating: 4.95,
-    reviewCount: 288,
     description:
       'Inspired by the roadside dhabas lining the Grand Trunk Road. Bold Upper Assam CTC blended with coarse-cracked dry ginger, green cardamom pods, and aromatic cloves. Rich, fragrant, and fiery.',
     story:
@@ -337,8 +327,6 @@ export const productsData: Product[] = [
     price: 440,
     baseWeight: '200 g',
     cupsPerPack: 60,
-    rating: 4.91,
-    reviewCount: 402,
     description:
       'Assam CTC — the right leaf for this job, because chai wants a tea that gives everything up fast into boiling milk. Blended with green cardamom, dried ginger, cinnamon bark, clove, and black pepper, all cracked rather than powdered.',
     story:
@@ -402,12 +390,10 @@ export const productsData: Product[] = [
     originalPrice: 1480,
     baseWeight: '100 g total',
     cupsPerPack: 40,
-    rating: 4.96,
-    reviewCount: 384,
     description:
       'Twenty-five grams each of Darjeeling Delight, Kadak Chai, Regular (Everyday Assam CTC), and Green Tea. Roughly ten cups apiece — enough to live with each tea rather than judging it on one cup.',
     story:
-      'Most people arrive knowing they like tea and not knowing which one suits their daily routine. Four small pouches settles it in a fortnight, and the credit comes off your next full-size order.',
+      'Most people arrive knowing they like tea and not knowing which one suits their daily routine. Four small pouches settles it in a fortnight.',
     packageSizes: [{ label: '4 × 25 g box', grams: 100, price: 1190 }],
     origin: 'Upper Assam & Darjeeling',
     elevation: '45 m to 1,800 m',
@@ -423,8 +409,6 @@ export const productsData: Product[] = [
     },
     ingredients: ['Darjeeling Delight', 'Kadak Chai', 'Regular (Everyday Assam CTC)', 'Green Tea'],
     benefits: [
-      '₹290 off buying the four separately',
-      '₹300 credit towards your next full-size order',
       'Brewing card for each tea with exact parameters',
     ],
     inStock: true,
@@ -671,53 +655,6 @@ export const journalPostsData: JournalPost[] = [
       conclusion:
         'Understanding how nature produces muscatel is why we never blend Darjeeling with lowland filler teas. When you taste it clear, the mountains speak for themselves.',
     },
-  },
-];
-
-export const testimonialsData: Testimonial[] = [
-  {
-    id: 't1',
-    name: 'Ananya R.',
-    role: 'Reordered four times',
-    location: 'Bengaluru',
-    quote:
-      'I switched from a supermarket brand I had bought for nine years. The difference is not subtle — the Darjeeling Delight has that genuine floral muscatel finish without a trace of harshness.',
-    rating: 5,
-    productMentioned: 'Darjeeling Delight',
-    avatar: '',
-  },
-  {
-    id: 't2',
-    name: 'Imran S.',
-    role: 'Daily morning ritual',
-    location: 'Hyderabad',
-    quote:
-      'Bought the Index Box first and ended up reordering Kadak Chai in the 1 kg sack. It actually cuts through milk at seven in the morning without needing three scoops.',
-    rating: 5,
-    productMentioned: 'Kadak Chai',
-    avatar: '',
-  },
-  {
-    id: 't3',
-    name: 'Meera K.',
-    role: 'Weekend chai maker',
-    location: 'Pune',
-    quote:
-      'The Dhaba Mix is the closest thing to highway chai I have ever made at home. The cracked ginger and cardamom are whole and visible in the pack.',
-    rating: 5,
-    productMentioned: 'Dhaba Mix',
-    avatar: '',
-  },
-  {
-    id: 't4',
-    name: 'Rohit D.',
-    role: 'Sceptical about green tea',
-    location: 'Delhi',
-    quote:
-      'I have never liked green tea and said so. This one is sweet and does not have that seaweed thing. The instruction not to use boiling water turned out to be the entire secret.',
-    rating: 5,
-    productMentioned: 'Green Tea',
-    avatar: '',
   },
 ];
 

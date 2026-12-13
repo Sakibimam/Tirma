@@ -3,7 +3,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
-import { journalPostsData, productsData } from '@/lib/teaData';
+import { journalPostsData } from '@/lib/teaData';
+import { getCatalog } from '@/lib/catalog';
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -30,7 +31,7 @@ export default async function JournalArticlePage({ params }: Props) {
   if (!post) notFound();
 
   // Tie each piece back to the tea it is about, by tag.
-  const relatedTea = productsData.find((p) =>
+  const relatedTea = (await getCatalog().catch(() => [])).find((p) =>
     post.tags.some((t) => p.title.toLowerCase().includes(t.toLowerCase()))
   );
 

@@ -3,7 +3,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
-import { recipesData, getProductById } from '@/lib/teaData';
+import { recipesData } from '@/lib/teaData';
+import { getCatalog } from '@/lib/catalog';
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -25,7 +26,7 @@ export default async function BrewingMethodPage({ params }: Props) {
   const recipe = recipesData.find((r) => r.slug === slug);
   if (!recipe) notFound();
 
-  const tea = recipe.pairedTeaId ? getProductById(recipe.pairedTeaId) : undefined;
+  const tea = (await getCatalog().catch(() => [])).find((product) => product.id === recipe.pairedTeaId);
   const accent = tea?.liquor.base ?? '#33291F';
 
   return (

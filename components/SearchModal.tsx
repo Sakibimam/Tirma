@@ -4,15 +4,15 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Search, X, ArrowRight } from 'lucide-react';
-import { productsData } from '@/lib/teaData';
 import { Product } from '@/types';
 
 interface SearchModalProps {
+  products: Product[];
   isOpen: boolean;
   onClose: () => void;
 }
 
-export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => {
+export const SearchModal: React.FC<SearchModalProps> = ({ products, isOpen, onClose }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Product[]>([]);
 
@@ -23,17 +23,17 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
     }
 
     const q = query.toLowerCase();
-    const filtered = productsData.filter((product) => {
+    const filtered = products.filter((product) => {
       return (
         product.title.toLowerCase().includes(q) ||
         product.subtitle.toLowerCase().includes(q) ||
         product.category.toLowerCase().includes(q) ||
-        product.origin.toLowerCase().includes(q) ||
-        product.flavorNotes.some((n) => n.toLowerCase().includes(q))
+        product.origin?.toLowerCase().includes(q) ||
+        product.flavorNotes?.some((n) => n.toLowerCase().includes(q))
       );
     });
     setResults(filtered);
-  }, [query]);
+  }, [products, query]);
 
   // Handle ESC key
   useEffect(() => {
@@ -121,7 +121,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
                       {product.title}
                     </h4>
                     <p className="text-xs text-bark-70 truncate">
-                      {product.flavorNotes.join(' · ')}
+                      {product.flavorNotes?.join(' · ')}
                     </p>
                   </div>
                   <div className="text-right shrink-0">

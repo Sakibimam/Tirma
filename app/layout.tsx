@@ -3,6 +3,7 @@ import './globals.css';
 import { CartProvider } from '@/context/CartContext';
 import { UserProvider } from '@/context/UserContext';
 import { Masthead, Footer, NotificationToast, TeaAssistant } from '@/components';
+import { getCatalog } from '@/lib/catalog';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://tirma.tea'),
@@ -31,7 +32,10 @@ export const metadata: Metadata = {
   icons: { icon: '/logo.jpeg', apple: '/logo.jpeg' },
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export const revalidate = 60;
+
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const products = await getCatalog().catch(() => []);
   return (
     <html lang="en-IN">
       <head>
@@ -51,7 +55,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             >
               Skip to content
             </a>
-            <Masthead />
+            <Masthead products={products} />
             <main id="main" className="flex-1">
               {children}
             </main>

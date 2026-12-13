@@ -4,18 +4,15 @@ import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCart } from '@/context/CartContext';
-import { getProductBySlug } from '@/lib/teaData';
+import type { Product } from '@/types';
 
 /**
  * The conversion block. Most people arrive knowing they like tea and not
  * which kind, so the cheapest honest answer is all four in small pouches.
  */
-export const StarterBox: React.FC = () => {
+export const StarterBox: React.FC<{ box?: Product }> = ({ box }) => {
   const { addToCart } = useCart();
-  const box = getProductBySlug('the-index-box');
   if (!box) return null;
-
-  const saving = (box.originalPrice ?? box.price) - box.price;
 
   return (
     <section className="bg-cream py-20 lg:py-28">
@@ -57,19 +54,11 @@ export const StarterBox: React.FC = () => {
                   <span className="font-display text-[2.25rem] leading-none">
                     ₹{box.price.toLocaleString('en-IN')}
                   </span>
-                  {box.originalPrice && (
-                    <span className="ml-2.5 text-[0.9375rem] text-bark-30 line-through">
-                      ₹{box.originalPrice.toLocaleString('en-IN')}
-                    </span>
-                  )}
-                  <p className="mt-1 text-[0.8125rem] text-bark-50">
-                    ₹{saving.toLocaleString('en-IN')} less than buying them separately
-                  </p>
                 </div>
 
                 <div className="flex flex-wrap gap-3">
-                  <button onClick={() => addToCart(box)} className="btn btn-clay">
-                    Add the box
+                  <button onClick={() => addToCart(box)} disabled={!box.inStock} className="btn btn-clay">
+                    {box.inStock ? 'Add the box' : 'Out of stock'}
                     <span className="arrow" aria-hidden="true">
                       →
                     </span>

@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { CartItem, Product } from '@/types';
+import type { StoreQuote } from '@/lib/storeQuote';
 
 /**
  * Each pack size carries its own price, so a 500 g refill is not billed at the
@@ -24,7 +25,9 @@ interface CartContextType {
   shipping: number;
   discountCode: string;
   discountAmount: number;
-  applyDiscountCode: (code: string) => { success: boolean; message: string };
+  applyDiscountCode: (code: string) => Promise<{ success: boolean; message: string }>;
+  quoteReady: boolean;
+  quotedUnitPrice: (product: Product, size: string) => number;
   removeDiscountCode: () => void;
   finalTotal: number;
   freeShippingThreshold: number;
@@ -35,15 +38,34 @@ interface CartContextType {
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
-const FREE_SHIPPING_THRESHOLD = 1499; // ₹1,499 for free delivery across India
-const STANDARD_SHIPPING_FEE = 120; // ₹120 standard eco-parcel delivery
+async function requestQuote(items: string, code: string, signal?: AbortSignal): Promise<StoreQuote> {
+  const response = await fetch('/api/checkout/quote', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+    body: JSON.stringify({ items: JSON.parse(items), code }),
+  });
+  if (!response.ok) throw new Error('The bag could not be priced.');
+  return response.json();
+}
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [discountCode, setDiscountCode] = useState('');
-  const [discountPercentage, setDiscountPercentage] = useState(0);
+  const [serverQuote, setServerQuote] = useState<{ key: string; data: StoreQuote } | null>(null);
   const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
+  const items = JSON.stringify(cartItems.map((item) => ({
+    productId: item.product.id, selectedSize: item.selectedSize, quantity: item.quantity,
+  })));
+  const quoteKey = JSON.stringify([items, discountCode]);
+  const quote = serverQuote?.key === quoteKey ? serverQuote.data : null;
+
+  useEffect(() => {
+    if (items === '[]') return;
+    const controller = new AbortController();
+    requestQuote(items, discountCode, controller.signal).then((data) =>
+      setServerQuote({ key: quoteKey, data })).catch(() => {});
+    return () => controller.abort();
+  }, [items, discountCode, quoteKey]);
 
   useEffect(() => {
     try {
@@ -55,7 +77,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (savedDiscount) {
         const parsed = JSON.parse(savedDiscount);
         setDiscountCode(parsed.code);
-        setDiscountPercentage(parsed.percentage);
       }
     } catch (e) {
       console.error('Error loading cart from localStorage', e);
@@ -127,45 +148,37 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clearCart = () => {
     setCartItems([]);
     setDiscountCode('');
-    setDiscountPercentage(0);
     localStorage.removeItem('tirma_cart');
     localStorage.removeItem('tirma_discount');
   };
 
-  const applyDiscountCode = (code: string) => {
+  const applyDiscountCode = async (code: string) => {
     const cleanCode = code.trim().toUpperCase();
-    if (cleanCode === 'FIRSTFLUSH' || cleanCode === 'TIRMA10') {
+    try {
+      const data = await requestQuote(items, cleanCode);
+      if (!data.discountCode) return { success: false, message: 'That code is not available for this bag.' };
       setDiscountCode(cleanCode);
-      setDiscountPercentage(10);
-      localStorage.setItem('tirma_discount', JSON.stringify({ code: cleanCode, percentage: 10 }));
-      return { success: true, message: '10% off applied to your order.' };
-    } else if (cleanCode === 'HARVEST20') {
-      setDiscountCode(cleanCode);
-      setDiscountPercentage(20);
-      localStorage.setItem('tirma_discount', JSON.stringify({ code: cleanCode, percentage: 20 }));
-      return { success: true, message: '20% off applied to your order.' };
-    } else {
-      return { success: false, message: 'That code is not recognised.' };
+      localStorage.setItem('tirma_discount', JSON.stringify({ code: cleanCode }));
+      setServerQuote({ key: JSON.stringify([items, cleanCode]), data });
+      return { success: true, message: 'Voucher applied to your order.' };
+    } catch {
+      return { success: false, message: 'The voucher could not be checked. Try again.' };
     }
   };
 
   const removeDiscountCode = () => {
     setDiscountCode('');
-    setDiscountPercentage(0);
     localStorage.removeItem('tirma_discount');
   };
 
   const totalItems = cartItems.reduce((acc, item) => acc + item.quantity, 0);
 
-  const subtotal = cartItems.reduce((acc, item) => {
-    return acc + unitPrice(item.product, item.selectedSize) * item.quantity;
-  }, 0);
-
-  const discountAmount = Math.round((subtotal * discountPercentage) / 100);
-  const subtotalAfterDiscount = subtotal - discountAmount;
-  const shipping = subtotalAfterDiscount >= FREE_SHIPPING_THRESHOLD || subtotal === 0 ? 0 : STANDARD_SHIPPING_FEE;
-  const finalTotal = subtotalAfterDiscount + shipping;
-  const amountNeededForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotalAfterDiscount);
+  const subtotal = quote?.subtotal ?? 0;
+  const discountAmount = quote?.discountAmount ?? 0;
+  const shipping = quote?.shippingFee ?? 0;
+  const finalTotal = quote?.finalTotal ?? 0;
+  const freeShippingThreshold = quote?.freeShippingThreshold ?? 0;
+  const amountNeededForFreeShipping = Math.max(0, freeShippingThreshold - (subtotal - discountAmount));
 
   return (
     <CartContext.Provider
@@ -183,9 +196,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         discountCode,
         discountAmount,
         applyDiscountCode,
+        quoteReady: quote !== null,
+        quotedUnitPrice: (product, size) => quote?.items.find((item) =>
+          item.productId === product.id && item.selectedSize === size)?.unitPrice ?? unitPrice(product, size),
         removeDiscountCode,
         finalTotal,
-        freeShippingThreshold: FREE_SHIPPING_THRESHOLD,
+        freeShippingThreshold,
         amountNeededForFreeShipping,
         notificationMessage,
         clearNotification,
