@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { productsData, recipesData, standards } from '@/lib/teaData';
+import { checkoutDb, checkoutError, rateLimit, readCheckoutBody } from '@/lib/checkoutServer';
 
 /**
  * Tirma Tea Assistant API Route
@@ -8,39 +9,6 @@ import { productsData, recipesData, standards } from '@/lib/teaData';
  * Default Model: gemini-2.5-flash (Google's official price-performance Flash model for low-latency reasoning)
  * Configurable via GEMINI_MODEL environment variable (e.g. gemini-2.5-flash, gemini-2.0-flash, or gemini-1.5-flash)
  */
-
-// Simple in-memory sliding window rate limiter (15 requests / 60 seconds per IP)
-const RATE_LIMIT_WINDOW_MS = 60 * 1000;
-const MAX_REQUESTS_PER_WINDOW = 15;
-const ipRequestTimestamps = new Map<string, number[]>();
-
-function isRateLimited(ip: string): boolean {
-  const now = Date.now();
-  const timestamps = ipRequestTimestamps.get(ip) || [];
-  const validTimestamps = timestamps.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
-
-  if (validTimestamps.length >= MAX_REQUESTS_PER_WINDOW) {
-    ipRequestTimestamps.set(ip, validTimestamps);
-    return true;
-  }
-
-  validTimestamps.push(now);
-  ipRequestTimestamps.set(ip, validTimestamps);
-
-  // Periodically clean up old entries if map grows too large
-  if (ipRequestTimestamps.size > 2000) {
-    for (const [key, list] of ipRequestTimestamps.entries()) {
-      const filtered = list.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
-      if (filtered.length === 0) {
-        ipRequestTimestamps.delete(key);
-      } else {
-        ipRequestTimestamps.set(key, filtered);
-      }
-    }
-  }
-
-  return false;
-}
 
 // Build grounded knowledge context from lib/teaData.ts
 function buildGroundedSystemPrompt(): string {
@@ -115,27 +83,8 @@ interface IncomingMessage {
 
 export async function POST(req: NextRequest) {
   try {
-    // 1. Abuse Protection / Rate Limiting
-    const forwarded = req.headers.get('x-forwarded-for');
-    const clientIp = forwarded ? forwarded.split(',')[0].trim() : 'anonymous';
-    if (isRateLimited(clientIp)) {
-      return NextResponse.json(
-        { error: 'You are sending messages too quickly. Please wait a moment.' },
-        { status: 429 }
-      );
-    }
-
-    // 2. Parse & Validate Payload
-    let body;
-    try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json(
-        { error: 'Invalid JSON request payload.' },
-        { status: 400 }
-      );
-    }
-
+    await rateLimit(checkoutDb(), req, 'assistant', 15);
+    const body = await readCheckoutBody(req);
     const { message, history } = body;
 
     // Validate input message
@@ -232,7 +181,7 @@ export async function POST(req: NextRequest) {
 
     const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model
-    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    )}:generateContent`;
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 15000);
@@ -243,6 +192,7 @@ export async function POST(req: NextRequest) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
         },
         body: JSON.stringify({
           contents,
@@ -273,19 +223,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (!geminiResponse.ok) {
-      const errorData = await geminiResponse.json().catch(() => null);
-      console.error('Gemini API error:', geminiResponse.status, errorData);
-
-      // Check for authentication / permission error
-      if (geminiResponse.status === 400 || geminiResponse.status === 403) {
-        const errorMsg = errorData?.error?.message || '';
-        if (errorMsg.toLowerCase().includes('key') || errorMsg.toLowerCase().includes('auth')) {
-          return NextResponse.json(
-            { error: 'The provided Gemini API key appears invalid or unauthorized.' },
-            { status: 401 }
-          );
-        }
-      }
+      console.error('Gemini API error:', geminiResponse.status);
       if (geminiResponse.status === 429) {
         return NextResponse.json(
           { error: 'Gemini rate limit exceeded. Please wait a few moments and try again.' },
@@ -319,10 +257,6 @@ export async function POST(req: NextRequest) {
       reply: replyText.trim(),
     });
   } catch (error) {
-    console.error('Tirma Assistant API Error:', error);
-    return NextResponse.json(
-      { error: 'An unexpected error occurred. Please try again later.' },
-      { status: 500 }
-    );
+    return checkoutError(error);
   }
 }

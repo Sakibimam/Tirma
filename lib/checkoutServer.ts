@@ -93,9 +93,10 @@ export function field(value: unknown, max: number) {
 }
 
 export async function rateLimit(db: CheckoutDb, req: NextRequest, scope: string, limit: number) {
-  const header = process.env.CHECKOUT_CLIENT_IP_HEADER;
+  const header = process.env.CHECKOUT_CLIENT_IP_HEADER || (process.env.VERCEL === '1' ? 'x-vercel-forwarded-for' : undefined);
   const address = header ? req.headers.get(header)?.trim() : undefined;
-  const client = address && isIP(address) ? address : 'unknown';
+  const family = address ? isIP(address) : 0;
+  const client = family === 6 ? new URL(`http://[${address}]`).hostname : family === 4 ? address : 'unknown';
   const { data, error } = await db.rpc('checkout_take_rate_limit', {
     p_bucket: signedToken(`rate:${scope}:${client}`),
     p_limit: limit,

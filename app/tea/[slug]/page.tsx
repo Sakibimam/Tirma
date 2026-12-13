@@ -35,7 +35,6 @@ export default async function TeaPage({ params }: Props) {
 
   const related = productsData.filter((p) => p.id !== tea.id).slice(0, 3);
 
-  // Product schema, so the price and rating can surface in search results.
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -43,11 +42,6 @@ export default async function TeaPage({ params }: Props) {
     description: tea.description,
     ...(tea.photo ? { image: tea.photo } : {}),
     brand: { '@type': 'Brand', name: 'TIRMA' },
-    aggregateRating: {
-      '@type': 'AggregateRating',
-      ratingValue: tea.rating,
-      reviewCount: tea.reviewCount,
-    },
     offers: {
       '@type': 'Offer',
       priceCurrency: 'INR',
@@ -62,7 +56,7 @@ export default async function TeaPage({ params }: Props) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />
       <TeaDetail tea={tea} related={related} />
     </>
